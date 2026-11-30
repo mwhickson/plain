@@ -33,3 +33,31 @@ func TestChunkAddConstantDeduplicatesAndEnforcesByteIndexLimit(t *testing.T) {
 		t.Fatal("constant pool accepted an index that cannot be represented in bytecode")
 	}
 }
+
+func TestChunkRecordsSourceLinesPerByte(t *testing.T) {
+	chunk := bytecode.NewChunk()
+	chunk.SetLine(4)
+	chunk.WriteOpcode(bytecode.OpPushConst)
+	chunk.WriteByte(0)
+	chunk.SetLine(5)
+	chunk.WriteOpcode(bytecode.OpAdd)
+
+	if len(chunk.Lines) != len(chunk.Code) {
+		t.Fatalf("Lines length = %d, Code length = %d; want equal", len(chunk.Lines), len(chunk.Code))
+	}
+	if got := chunk.LineAt(0); got != 4 {
+		t.Errorf("LineAt(0) = %d, want 4", got)
+	}
+	if got := chunk.LineAt(1); got != 4 {
+		t.Errorf("LineAt(1) = %d, want 4 (operand shares opcode line)", got)
+	}
+	if got := chunk.LineAt(2); got != 5 {
+		t.Errorf("LineAt(2) = %d, want 5", got)
+	}
+	if got := chunk.LineAt(-1); got != 0 {
+		t.Errorf("LineAt(-1) = %d, want 0", got)
+	}
+	if got := chunk.LineAt(99); got != 0 {
+		t.Errorf("LineAt(99) = %d, want 0", got)
+	}
+}

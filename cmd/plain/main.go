@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"plain/pkg/compiler"
+	"plain/pkg/diagnostics"
 	"plain/pkg/modules"
 	"plain/pkg/parser"
 	"plain/pkg/vm"
@@ -100,22 +101,23 @@ func runSource(source string) {
 	p := parser.NewParser(l)
 	program := p.ParseProgram()
 	if len(p.Errors()) > 0 {
-		for _, err := range p.Errors() {
-			fmt.Fprintln(os.Stderr, "Parser error:", err)
+		for _, err := range p.ErrorList() {
+			fmt.Fprintln(os.Stderr, "Parser error:", diagnostics.Format(err, source))
 		}
 		os.Exit(1)
 	}
 
 	comp := compiler.New()
 	if err := comp.Compile(program); err != nil {
-		fmt.Fprintln(os.Stderr, "Compiler error:", err)
+		fmt.Fprintln(os.Stderr, "Compiler error:", diagnostics.Format(err, source))
 		os.Exit(1)
 	}
 
 	chunk := comp.Bytecode()
+	chunk.Source = source
 	machine := vm.NewVM(chunk)
 	if err := machine.Run(); err != nil {
-		fmt.Fprintln(os.Stderr, "VM runtime error:", err)
+		fmt.Fprintln(os.Stderr, "VM runtime error:", diagnostics.Format(err, source))
 		os.Exit(1)
 	}
 	if exitCode, requested := machine.ExitCode(); requested {
@@ -141,22 +143,23 @@ func startREPL() {
 		p := parser.NewParser(l)
 		program := p.ParseProgram()
 		if len(p.Errors()) > 0 {
-			for _, err := range p.Errors() {
-				fmt.Println("Parser error:", err)
+			for _, err := range p.ErrorList() {
+				fmt.Println("Parser error:", diagnostics.Format(err, source))
 			}
 			return false
 		}
 
 		comp := compiler.New()
 		if err := comp.Compile(program); err != nil {
-			fmt.Println("Compiler error:", err)
+			fmt.Println("Compiler error:", diagnostics.Format(err, source))
 			return false
 		}
 
 		chunk := comp.Bytecode()
+		chunk.Source = source
 		machine := vm.NewVM(chunk)
 		if err := machine.Run(); err != nil {
-			fmt.Println("VM runtime error:", err)
+			fmt.Println("VM runtime error:", diagnostics.Format(err, source))
 			return false
 		}
 		if exitCode, requested := machine.ExitCode(); requested {
@@ -280,22 +283,23 @@ func startREPL() {
 				p := parser.NewParser(l)
 				program := p.ParseProgram()
 				if len(p.Errors()) > 0 {
-					for _, err := range p.Errors() {
-						fmt.Println("Parser error:", err)
+					for _, err := range p.ErrorList() {
+						fmt.Println("Parser error:", diagnostics.Format(err, source))
 					}
 					continue
 				}
 
 				comp := compiler.New()
 				if err := comp.Compile(program); err != nil {
-					fmt.Println("Compiler error:", err)
+					fmt.Println("Compiler error:", diagnostics.Format(err, source))
 					continue
 				}
 
 				chunk := comp.Bytecode()
+				chunk.Source = source
 				machine := vm.NewVM(chunk)
 				if err := machine.Run(); err != nil {
-					fmt.Println("VM runtime error:", err)
+					fmt.Println("VM runtime error:", diagnostics.Format(err, source))
 					continue
 				}
 				if exitCode, requested := machine.ExitCode(); requested {
@@ -311,8 +315,8 @@ func startREPL() {
 				p := parser.NewParser(l)
 				_ = p.ParseProgram()
 				if len(p.Errors()) > 0 {
-					for _, err := range p.Errors() {
-						fmt.Println("Parser error:", err)
+					for _, err := range p.ErrorList() {
+						fmt.Println("Parser error:", diagnostics.Format(err, input))
 					}
 					continue // Reject invalid lines from buffer
 				}

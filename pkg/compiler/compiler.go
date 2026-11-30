@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"plain/pkg/ast"
 	"plain/pkg/bytecode"
+	"plain/pkg/diagnostics"
 	"plain/pkg/modules"
 	"plain/pkg/token"
 	"plain/pkg/value"
@@ -48,7 +49,21 @@ func (c *Compiler) Bytecode() *bytecode.Chunk {
 	return c.chunk
 }
 
+// Compile compiles a node and attaches its source line to any error it raises.
 func (c *Compiler) Compile(node ast.Node) error {
+	previousLine := c.chunk.CurrentLine()
+	if line := ast.NodeLine(node); line > 0 {
+		c.chunk.SetLine(line)
+	}
+	err := c.compileNode(node)
+	c.chunk.SetLine(previousLine)
+	if err == nil {
+		return nil
+	}
+	return diagnostics.New(ast.NodeLine(node), err)
+}
+
+func (c *Compiler) compileNode(node ast.Node) error {
 	switch n := node.(type) {
 	case *ast.AssignmentStatement:
 		switch left := n.Left.(type) {

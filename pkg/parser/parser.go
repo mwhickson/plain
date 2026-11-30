@@ -3,6 +3,7 @@ package parser
 import (
 	"fmt"
 	"plain/pkg/ast"
+	"plain/pkg/diagnostics"
 	"plain/pkg/token"
 	"strconv"
 )
@@ -48,7 +49,8 @@ type Parser struct {
 	l         *Lexer
 	curToken  token.Token
 	peekToken token.Token
-	errors    []string
+	lastToken token.Token
+	errors    []error
 
 	prefixParseFns map[token.TokenType]prefixParseFn
 	infixParseFns  map[token.TokenType]infixParseFn
@@ -58,7 +60,7 @@ type Parser struct {
 func NewParser(l *Lexer) *Parser {
 	p := &Parser{
 		l:      l,
-		errors: []string{},
+		errors: []error{},
 	}
 
 	// Read two tokens, so curToken and peekToken are both set
@@ -100,8 +102,23 @@ func NewParser(l *Lexer) *Parser {
 	return p
 }
 
+// Errors returns parser error messages. Messages are unchanged from previous
+// releases; use ErrorList when source locations are needed.
 func (p *Parser) Errors() []string {
-	return p.errors
+	messages := make([]string, len(p.errors))
+	for i, err := range p.errors {
+		messages[i] = err.Error()
+	}
+	return messages
+}
+
+// ErrorList returns parser errors with source-line metadata attached.
+func (p *Parser) ErrorList() []error {
+	return append([]error(nil), p.errors...)
+}
+
+func (p *Parser) addError(line int, err error) {
+	p.errors = append(p.errors, diagnostics.New(line, err))
 }
 
 func (p *Parser) ParseProgram() *ast.Program {
@@ -120,8 +137,18 @@ func (p *Parser) ParseProgram() *ast.Program {
 }
 
 func (p *Parser) nextToken() {
+	p.lastToken = p.curToken
 	p.curToken = p.peekToken
 	p.peekToken = p.l.NextToken()
+}
+
+// currentErrorLine falls back to the last real token when the parser has
+// advanced onto EOF, so errors at end-of-file point at the failing statement.
+func (p *Parser) currentErrorLine() int {
+	if p.curToken.Type == token.EOF && p.lastToken.Line > 0 {
+		return p.lastToken.Line
+	}
+	return p.curToken.Line
 }
 
 func (p *Parser) parseBlockStatement() []ast.Statement {
@@ -492,7 +519,7 @@ func (p *Parser) parseSelectStatement() *ast.SelectStatement {
 
 		if p.curToken.Type == token.ELSE {
 			if seenElse {
-				p.errors = append(p.errors, "duplicate Case Else")
+				p.addError(p.curToken.Line, fmt.Errorf("duplicate Case Else"))
 				return nil
 			}
 			seenElse = true
@@ -500,7 +527,7 @@ func (p *Parser) parseSelectStatement() *ast.SelectStatement {
 			continue
 		}
 		if seenElse {
-			p.errors = append(p.errors, "Case clause cannot follow Case Else")
+			p.addError(p.curToken.Line, fmt.Errorf("Case clause cannot follow Case Else"))
 			return nil
 		}
 
@@ -568,7 +595,7 @@ func (p *Parser) parseIntegerLiteral() ast.Expression {
 	lit := &ast.IntegerLiteral{Token: p.curToken}
 	val, err := strconv.ParseFloat(p.curToken.Literal, 64)
 	if err != nil {
-		p.errors = append(p.errors, fmt.Sprintf("could not parse %q as number", p.curToken.Literal))
+		p.addError(p.curToken.Line, fmt.Errorf("could not parse %q as number", p.curToken.Literal))
 		return nil
 	}
 	lit.Value = val
@@ -800,8 +827,11 @@ func (p *Parser) expectPeek(t token.TokenType) bool {
 }
 
 func (p *Parser) peekError(t token.TokenType) {
-	msg := fmt.Sprintf("expected next token to be %s, got %s instead", t, p.peekToken.Type)
-	p.errors = append(p.errors, msg)
+	line := p.peekToken.Line
+	if p.peekToken.Type == token.EOF {
+		line = p.currentErrorLine()
+	}
+	p.addError(line, fmt.Errorf("expected next token to be %s, got %s instead", t, p.peekToken.Type))
 }
 
 func (p *Parser) peekTokenIs(t token.TokenType) bool {
@@ -809,8 +839,7 @@ func (p *Parser) peekTokenIs(t token.TokenType) bool {
 }
 
 func (p *Parser) noPrefixParseFnError(t token.TokenType) {
-	msg := fmt.Sprintf("no prefix parse function for %s found", t)
-	p.errors = append(p.errors, msg)
+	p.addError(p.currentErrorLine(), fmt.Errorf("no prefix parse function for %s found", t))
 }
 
 func (p *Parser) registerInfix(tokenType token.TokenType, fn infixParseFn) {

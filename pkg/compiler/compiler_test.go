@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"plain/pkg/compiler"
+	"plain/pkg/diagnostics"
 	"plain/pkg/modules"
 	"plain/pkg/parser"
 	"plain/pkg/value"
@@ -1214,5 +1215,25 @@ func TestCompilerRejectsModuleAssignment(t *testing.T) {
 	err := comp.Compile(program)
 	if err == nil || err.Error() != "cannot assign to constant: Console" {
 		t.Fatalf("compiler error = %v, want cannot assign to constant: Console", err)
+	}
+}
+
+func TestCompilerErrorCarriesSourceLineWithoutChangingMessage(t *testing.T) {
+	source := "Var x As Numeric = 1\nVar y As String = 2\n"
+	p := parser.NewParser(parser.NewLexer(source))
+	program := p.ParseProgram()
+	if len(p.Errors()) > 0 {
+		t.Fatalf("parser errors: %v", p.Errors())
+	}
+
+	err := compiler.New().Compile(program)
+	if err == nil {
+		t.Fatal("expected a type mismatch error")
+	}
+	if got := diagnostics.Line(err); got != 2 {
+		t.Fatalf("diagnostics.Line(err) = %d, want 2", got)
+	}
+	if got := err.Error(); got != "type mismatch for 'y': declared String, got Numeric" {
+		t.Fatalf("err.Error() = %q, want the original message", got)
 	}
 }

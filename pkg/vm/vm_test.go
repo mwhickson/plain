@@ -4,7 +4,10 @@ import (
 	"errors"
 	"math"
 	"plain/pkg/bytecode"
+	"plain/pkg/compiler"
+	"plain/pkg/diagnostics"
 	"plain/pkg/modules"
+	"plain/pkg/parser"
 	"plain/pkg/value"
 	"plain/pkg/vm"
 	"strings"
@@ -787,6 +790,37 @@ func TestLaterErrorsCanUseHandlerAgain(t *testing.T) {
 	}
 }
 
+func TestHandlerReceivesSourceAwareErrorMessage(t *testing.T) {
+	var got string
+	handler := value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(func(args []value.Value) (value.Value, error) {
+		if len(args) == 1 && args[0].Type == value.ValString {
+			got = args[0].Str
+		}
+		return value.NewNone(), nil
+	})}
+	boom := value.BuiltinFunction(func([]value.Value) (value.Value, error) {
+		return value.NewNone(), errors.New("boom")
+	})
+
+	chunk := bytecode.NewChunk()
+	chunk.Source = "first line\nsecond line\n"
+	chunk.SetLine(2)
+	pushIdx(chunk, addBuiltinConst(t, chunk, boom))
+	callOp(chunk, 0)
+	chunk.WriteOpcode(bytecode.OpHalt)
+
+	machine := vm.NewVM(chunk)
+	defer setHandler(machine, handler)()
+	if err := machine.Run(); err != nil {
+		t.Fatalf("VM execution error: %v", err)
+	}
+
+	want := "line 2: boom\n    second line\n"
+	if got != want {
+		t.Fatalf("handler message = %q, want %q", got, want)
+	}
+}
+
 func TestExitBypassesErrorHandlers(t *testing.T) {
 	t.Run("exit in main script", func(t *testing.T) {
 		calls := 0
@@ -904,5 +938,35 @@ func TestStoreVarRejectsReservedGlobalSlots(t *testing.T) {
 	console, exists := machine.Globals()[1]
 	if !exists || console.Type != value.ValStruct {
 		t.Fatalf("Console module slot = %v, want the original module struct", console)
+	}
+}
+
+func TestRuntimeErrorCarriesSourceLine(t *testing.T) {
+	source := "Var x As Numeric = 10\nVar y As Numeric = 0\nVar z As Numeric = x / y\n"
+	p := parser.NewParser(parser.NewLexer(source))
+	program := p.ParseProgram()
+	if len(p.Errors()) > 0 {
+		t.Fatalf("parser errors: %v", p.Errors())
+	}
+
+	comp := compiler.New()
+	if err := comp.Compile(program); err != nil {
+		t.Fatalf("compiler error: %v", err)
+	}
+
+	err := vm.NewVM(comp.Bytecode()).Run()
+	if err == nil {
+		t.Fatal("expected a division-by-zero error")
+	}
+	if got := diagnostics.Line(err); got != 3 {
+		t.Fatalf("diagnostics.Line(err) = %d, want 3", got)
+	}
+	if got := err.Error(); got != "division by zero" {
+		t.Fatalf("err.Error() = %q, want the original message", got)
+	}
+	formatted := diagnostics.Format(err, source)
+	if !strings.Contains(formatted, "line 3: division by zero") ||
+		!strings.Contains(formatted, "Var z As Numeric = x / y") {
+		t.Fatalf("formatted error = %q, want line 3 and the failing source", formatted)
 	}
 }

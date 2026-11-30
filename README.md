@@ -108,6 +108,10 @@ Execute a `.plain` file directly from the command line:
 go run cmd/plain/main.go path/to/script.plain
 ```
 
+Parser, compiler, and VM runtime errors include the source line number and the
+offending source text when the CLI can determine them. Errors passed to
+user-installed error handlers receive the same detail.
+
 `plain --help` (or `plain -h`) prints CLI usage. Passing more than one argument
 also reports usage instead of silently ignoring the extra arguments.
 

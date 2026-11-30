@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"plain/pkg/bytecode"
+	"plain/pkg/diagnostics"
 	"plain/pkg/modules"
 	"plain/pkg/value"
 )
@@ -12,6 +13,7 @@ import (
 type VM struct {
 	chunk             *bytecode.Chunk
 	ip                int
+	line              int
 	stack             []value.Value
 	globals           map[byte]value.Value // Variable storage slot
 	frames            []Frame
@@ -82,7 +84,7 @@ func (vm *VM) executeHandlerClosure(closure *value.ClosureObject, arg value.Valu
 	// Continue VM execution loop for the handler. Run() handles ExitRequest
 	// specially, so an exit from inside the handler still bypasses handlers.
 	if handlerErr := vm.Run(); handlerErr != nil {
-		return fmt.Errorf("error in error handler: %v (original error: %v)", handlerErr, originalErr)
+		return fmt.Errorf("error in error handler: %w (original error: %v)", handlerErr, originalErr)
 	}
 	return nil
 }
@@ -99,7 +101,10 @@ func (vm *VM) handleError(err error) error {
 		return err // No handler registered, return original error
 	}
 
-	errMsg := value.NewString(err.Error())
+	// Error handlers receive the same source-aware text the CLI would print.
+	// The error itself keeps its original Error() string for callers that only
+	// care about the message.
+	errMsg := value.NewString(diagnostics.FormatForHandler(err, vm.chunk.Source))
 
 	// Handle invoking the error handler based on its underlying value type
 	switch handler := modules.GlobalErrorHandler.Obj.(type) {
@@ -186,13 +191,14 @@ func (vm *VM) Run() error {
 			vm.exited = true
 			return nil
 		}
-		return vm.handleError(err)
+		return vm.handleError(diagnostics.New(vm.line, err))
 	}
 	return nil
 }
 
 func (vm *VM) runLoop() error {
 	for vm.ip < len(vm.chunk.Code) {
+		vm.line = vm.chunk.LineAt(vm.ip)
 		op := bytecode.Opcode(vm.chunk.Code[vm.ip])
 		vm.ip++
 

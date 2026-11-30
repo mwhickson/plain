@@ -2,6 +2,7 @@ package parser_test
 
 import (
 	"plain/pkg/ast"
+	"plain/pkg/diagnostics"
 	"plain/pkg/parser"
 	"testing"
 )
@@ -314,5 +315,25 @@ End Struct
 		if got := stmt.Members[i].TypeName; got != "Numeric" {
 			t.Errorf("member %d type = %q, want %q", i, got, "Numeric")
 		}
+	}
+}
+
+func TestParserErrorCarriesSourceLineWithoutChangingMessage(t *testing.T) {
+	source := "Var x As Numeric = 1\nVar y As\n"
+	p := parser.NewParser(parser.NewLexer(source))
+	p.ParseProgram()
+
+	errs := p.ErrorList()
+	if len(errs) == 0 {
+		t.Fatal("expected a parser error")
+	}
+	if got := diagnostics.Line(errs[0]); got != 2 {
+		t.Fatalf("diagnostics.Line(err) = %d, want 2", got)
+	}
+	if got := errs[0].Error(); got != "expected next token to be =, got EOF instead" {
+		t.Fatalf("error message = %q, want the original message", got)
+	}
+	if got := p.Errors()[0]; got != errs[0].Error() {
+		t.Fatalf("Errors()[0] = %q, want %q", got, errs[0].Error())
 	}
 }

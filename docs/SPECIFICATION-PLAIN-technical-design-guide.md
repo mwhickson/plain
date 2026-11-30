@@ -72,6 +72,9 @@ Scoping is managed via linked `SymbolTable` instances:
 ### 3.3 Static Type Verification
 Variable declarations (`Var x As Type = expr`) enforce explicit type annotations (`Option Explicit` semantics). The compiler performs static type inference on literal and known expressions (`inferExpressionType`) to reject mismatches at compile time.
 
+### 3.4 Source Diagnostics
+Compiler and parser errors carry the 1-based source line from the token or AST node that produced them. Each bytecode byte also records its originating source line, so a VM fault can be mapped back to the failing statement, and the chunk retains the source text for that mapping. Error messages retain their original text; the CLI adds the line number and source line when reporting uncaught errors, and error handlers receive the same source-aware text with a trailing newline after the source line.
+
 ---
 
 ## 4. Standard Library Module Architecture (`pkg/modules`)
