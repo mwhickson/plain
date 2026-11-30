@@ -268,3 +268,153 @@ func TestTimeModuleRejectsInvalidSleep(t *testing.T) {
 	}
 	callModule(t, module, "Sleep", value.NewNumeric(0))
 }
+
+// withPipedStdin temporarily replaces os.Stdin (and the shared reader) with a
+// pipe containing input, restoring all previous state when the callback ends.
+func withPipedStdin(t *testing.T, input string, fn func()) {
+	t.Helper()
+	oldStdin := os.Stdin
+	oldReader, oldFile := stdinReader, stdinReaderFile
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdin = reader
+	stdinReader, stdinReaderFile = nil, nil
+	defer func() {
+		os.Stdin = oldStdin
+		stdinReader, stdinReaderFile = oldReader, oldFile
+		reader.Close()
+		writer.Close()
+	}()
+
+	if _, err := io.WriteString(writer, input); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fn()
+}
+
+func captureModuleStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	oldStdout := os.Stdout
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = writer
+	defer func() {
+		os.Stdout = oldStdout
+		reader.Close()
+	}()
+	fn()
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = oldStdout
+	output, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(output)
+}
+
+func TestConsoleInputKeepsBufferedPipedLines(t *testing.T) {
+	withPipedStdin(t, "first\r\nsecond\n", func() {
+		module := GetConsoleModule()
+		first := callModule(t, module, "Input")
+		second := callModule(t, module, "Input")
+		if first.Type != value.ValString || first.Str != "first" {
+			t.Fatalf("first Input() = %q, want first", first.Str)
+		}
+		if second.Type != value.ValString || second.Str != "second" {
+			t.Fatalf("second Input() = %q, want second", second.Str)
+		}
+	})
+}
+
+func TestConsoleInputPromptAndEOF(t *testing.T) {
+	withPipedStdin(t, "answer\n", func() {
+		module := GetConsoleModule()
+		output := captureModuleStdout(t, func() {
+			got := callModule(t, module, "Input", value.NewString("Name? "))
+			if got.Str != "answer" {
+				t.Fatalf("Input() = %q, want answer", got.Str)
+			}
+		})
+		if output != "Name? " {
+			t.Fatalf("Input prompt output = %q, want %q", output, "Name? ")
+		}
+	})
+
+	withPipedStdin(t, "", func() {
+		exports := GetConsoleModule().Obj.(map[string]value.Value)
+		input := exports["Input"].Obj.(value.BuiltinFunction)
+		got, err := input(nil)
+		if err == nil {
+			t.Fatal("Input() at EOF returned no error")
+		}
+		if got.Type != value.ValString || got.Str != "" {
+			t.Fatalf("Input() at EOF = %+v, want empty String", got)
+		}
+	})
+}
+
+func TestEnvironmentSetEnvDiagnostic(t *testing.T) {
+	exports := GetEnvironmentModule().Obj.(map[string]value.Value)
+	setEnv := exports["SetEnv"].Obj.(value.BuiltinFunction)
+	_, err := setEnv([]value.Value{value.NewString("ONLY_ONE_ARG")})
+	want := "Environment.SetEnv() requires (String name, String value)"
+	if err == nil || err.Error() != want {
+		t.Fatalf("SetEnv() arity error = %v, want %q", err, want)
+	}
+}
+
+func TestStandardModuleRegistryOrder(t *testing.T) {
+	want := []string{
+		"System", "Console", "List", "String", "Struct", "Math",
+		"Random", "File", "Time", "Decimal", "Environment",
+	}
+	modules := StandardModules()
+	if len(modules) != len(want) {
+		t.Fatalf("StandardModules() has %d entries, want %d", len(modules), len(want))
+	}
+	for i, name := range want {
+		if modules[i].Name != name {
+			t.Fatalf("standard module slot %d = %q, want %q", i, modules[i].Name, name)
+		}
+	}
+}
+
+func TestListContainsUsesScalarEqualityForBooleans(t *testing.T) {
+	module := GetListModule()
+	list := value.Value{Type: value.ValList, Obj: []value.Value{
+		value.NewBoolean(true),
+		value.NewNumeric(2),
+		value.NewString("text"),
+	}}
+	tests := []struct {
+		name   string
+		target value.Value
+		want   bool
+	}{
+		{"matching Boolean", value.NewBoolean(true), true},
+		{"different Boolean", value.NewBoolean(false), false},
+		{"numeric is not Boolean", value.NewNumeric(1), false},
+		{"string is not Boolean", value.NewString("True"), false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := callModule(t, module, "Contains", list, test.target); got.Bool != test.want {
+				t.Fatalf("List.Contains(%v) = %t, want %t", test.target, got.Bool, test.want)
+			}
+		})
+	}
+
+	malformed := value.Value{Type: value.ValList, Obj: []value.Value{{Type: value.ValBoolean, Bool: true, Num: 0}}}
+	if got := callModule(t, module, "Contains", malformed, value.Value{Type: value.ValBoolean, Bool: false, Num: 0}); got.Bool {
+		t.Fatal("List.Contains() ignored the Boolean field when comparing booleans")
+	}
+}

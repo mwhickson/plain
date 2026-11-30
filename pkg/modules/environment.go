@@ -66,7 +66,7 @@ func envGetEnv(args []value.Value) (value.Value, error) {
 
 func envSetEnv(args []value.Value) (value.Value, error) {
 	if len(args) != 2 || args[0].Type != value.ValString || args[1].Type != value.ValString {
-		return value.NewNone(), fmt.Errorf("Environment.GetEnv() requires (String name, String value)")
+		return value.NewNone(), fmt.Errorf("Environment.SetEnv() requires (String name, String value)")
 	}
 	err := os.Setenv(args[0].Str, args[1].Str)
 	if err != nil {

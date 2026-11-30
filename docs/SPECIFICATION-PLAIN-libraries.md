@@ -219,6 +219,7 @@ Standard library modules are exposed as global `Struct` namespaces pre-registere
 
 * **Purpose**: Basic Unicode-aware text manipulation.
 * **Implemented Functions**:
+  * `Chr(code)` — Return the one-code-point string for a Unicode code point.
   * `Join(list, delimiter)` — Join string representations of list elements.
   * `Left(str, count)`, `Right(str, count)` — Return up to `count` Unicode code points from either end.
   * `Len(str)` — Count Unicode code points.
@@ -226,6 +227,7 @@ Standard library modules are exposed as global `Struct` namespaces pre-registere
   * `Mid(str, start [, length])` — Extract from a 1-based start position.
   * `Replace(str, target, replacement)` — Replace all occurrences.
   * `Split(str, delimiter)` — Split into a list of strings.
+  * `Trim(str)` — Remove leading and trailing whitespace.
   * `ToNumeric(str)` — Parse a string as a number; return `0` if it is not numeric.
   * `FromNumeric(number)` — Convert a number to its decimal string representation.
 
@@ -238,7 +240,7 @@ Standard library modules are exposed as global `Struct` namespaces pre-registere
 
 ### System *(Implemented — Global Slot 0)*
 
-* **Purpose**: Runtime error interception, process termination, shell spawning, and OS-level control.
+* **Purpose**: Runtime error interception, process termination, and OS-level control.
 * **Implemented Functions**:
   * `Exit(code)` — Stop script execution; the command-line runner exits with the supplied numeric status code. Exit requests are not passed to the runtime error handler.
   * `SetErrorHandler(handlerFn)` — Register a global callback function or closure to intercept VM runtime faults.

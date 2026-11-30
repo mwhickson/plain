@@ -41,7 +41,7 @@ The architecture prioritizes **transparency, low implementation overhead, and mo
 
 ### 2.1 Lexical Analysis (`pkg/parser/lexer.go`, `pkg/token/token.go`)
 The lexer performs single-pass UTF-8 scanning to produce tokens with line/column metadata:
-- **Case-Insensitive Keywords:** Keywords (`Var`, `As`, `Function`, `If`, `Then`, `Else`, `End`, `For`, `To`, `Step`, `Return`, `Struct`, `True`, `False`, `None`) are matched case-insensitively during lookup, while PascalCase is preserved as the canonical style.
+- **Case-Insensitive Keywords:** The implemented keywords (`And`, `As`, `Break`, `Case`, `Const`, `Else`, `ElseIf`, `End`, `False`, `For`, `Function`, `If`, `None`, `Numeric`, `Or`, `Return`, `Select`, `Step`, `Struct`, `Then`, `To`, `True`, `Var`, `While`) are matched case-insensitively during lookup, while PascalCase is preserved as the canonical style.
 - **Line Comments:** Single-quote (`'`) characters initiate line comments; the lexer consumes all characters until the next newline (`\n`) or `EOF`.
 - **Identifier Flexibility:** Standard library module names and method names are lexed as standard `IDENT` tokens rather than reserved keywords, allowing clean dot-notation property resolution without grammar pollution.
 
@@ -65,7 +65,7 @@ When compiling an `*ast.Program` node, the compiler performs a lightweight pre-s
 
 ### 3.2 Hierarchical Symbol Tables & Closures (`symbol.go`)
 Scoping is managed via linked `SymbolTable` instances:
-1. **Global Scope (`GlobalScope`):** Top-level variables, functions, and pre-registered standard modules (`0..255`). Accessed via `OpLoadVar` / `OpStoreVar`.
+1. **Global Scope (`GlobalScope`):** Top-level variables, functions, and pre-registered standard modules (`0..29`, with slots below `30` reserved for standard-library modules). Accessed via `OpLoadVar` / `OpStoreVar`.
 2. **Local Scope (`LocalScope`):** Function receivers, parameters, and local variables indexed relative to the active frame's `basePointer`. Accessed via `OpLoadLocal` / `OpStoreLocal`.
 3. **Enclosed / Free Scope (`FreeScope`):** When an inner function references a variable defined in an outer function's `LocalScope`, `Resolve()` automatically promotes the symbol into the inner table's `FreeSymbols` list and emits `OpClosure` with upvalue capture instructions (`OpLoadFree`).
 
@@ -78,7 +78,7 @@ Variable declarations (`Var x As Type = expr`) enforce explicit type annotations
 
 To avoid complex FFI bindings or dynamic linker overhead, PLAIN implements standard library modules as native `ValStruct` maps populated with `ValBuiltin` functions:
 
-1. **Compiler Pre-Registration:** During `compiler.New()`, module names are registered into the global symbol table before user code is compiled, using the ordered `modules.StandardModules()` registry. The current modules occupy slots `0..10`; slots below `30` remain reserved for future standard-library modules.
+1. **Compiler Pre-Registration:** During `compiler.New()`, module names are registered into the global symbol table before user code is compiled, using the ordered `modules.StandardModules()` registry. The current modules occupy slots `0..10`; the remaining reserved standard-library slots run through `29`.
 2. **VM Slot Seeding:** During `vm.NewVM()`, the VM instantiates the same registry and binds each module to its corresponding index in `vm.globals`. User globals start at slot `30`.
 3. **Uniform Invocation:** Because modules are standard `ValStruct` values holding `ValBuiltin` entries, calling `Console.Print("Hi")` compiles to standard `OpLoadVar 1` $\rightarrow$ `OpGetProperty "Print"` $\rightarrow$ `OpPushConst "Hi"` $\rightarrow$ `OpCall 1`. No special bytecode instructions are needed for standard library calls.
 

@@ -76,6 +76,8 @@ All opcodes are 1-byte wide. Operands immediately follow their respective opcode
 | :--- | :--- | :--- | :--- |
 | `OpPushConst` | `const_idx` (1 byte) | `[] -> [val]` | Pushes constant from `Constants[const_idx]` onto the stack. |
 | `OpAdd` | None | `[a, b] -> [a + b]` | Pops `b` and `a`. Adds `Numeric` values or concatenates `String` values. |
+| `OpAnd` | None | `[a, b] -> [bool]` | Pops `b` and `a`, pushes `True` only if both Boolean operands are `True`. Both operands are evaluated. |
+| `OpOr` | None | `[a, b] -> [bool]` | Pops `b` and `a`, pushes `True` if either Boolean operand is `True`. Both operands are evaluated. |
 | `OpSub` | None | `[a, b] -> [a - b]` | Pops `b` and `a`, pushes `a - b`. |
 | `OpMul` | None | `[a, b] -> [a * b]` | Pops `b` and `a`, pushes `a * b`. |
 | `OpDiv` | None | `[a, b] -> [a / b]` | Pops `b` and `a`, pushes `a / b`. Division by zero triggers runtime error. |
@@ -100,7 +102,12 @@ All opcodes are 1-byte wide. Operands immediately follow their respective opcode
 | `OpClosure` | `const_idx` (1B), `num_free` (1B) | `[f1..fN] -> [closure]` | Pops `num_free` captured values, wraps function at `const_idx` into `ValClosure`. |
 | `OpCall` | `arg_count` (1 byte) | `[fn, a1..aN] -> [ret]` | Invokes `ValBuiltin`, `ValFunction`, or `ValClosure` with `arg_count` arguments. |
 | `OpReturn` | None | `[ret] -> [ret]` | Pops active `Frame`, restores caller `IP` and stack pointer, pushes `ret`. |
+| `OpMod` | — | — | Reserved: opcode is defined in `pkg/bytecode/opcode.go`, but the compiler does not emit it and the VM does not implement it. Modulo is not a supported language feature yet. |
+| `OpNegate` | — | — | Reserved: opcode is defined in `pkg/bytecode/opcode.go`, but the compiler does not emit it and the VM does not implement it. Unary minus currently compiles to `(0 - operand)` instead. |
 | `OpHalt` | None | `[] -> []` | Cleanly terminates the virtual machine execution loop. |
+
+`OpNop`, `OpPop`, `OpPushNone`, `OpPushTrue`, and `OpPushFalse` are likewise
+defined but not currently emitted or executed; they are reserved for future use.
 
 ---
 
@@ -127,7 +134,7 @@ type VM struct {
 Upon initialization (`NewVM`), the VM populates reserved global variable slots before script execution begins:
 - **Slot `0`:** `System` module (`SetErrorHandler`, `Exit`)
 - **Slot `1`:** `Console` module (`Print`, `PrintLine`, `Input`, `Cls`)
-- **Slot `2`:** `List` module (`Len`, `Contains`, `Append`, `Reverse`)
+- **Slot `2`:** `List` module (`Len`, `Contains`, `Append`, `Delete`, `Update`, `Reverse`)
 - **Slots `3..10`:** `String`, `Struct`, `Math`, `Random`, `File`, `Time`, `Decimal`, and `Environment`, respectively.
 - **Slots `11..29`:** Reserved for future standard-library modules.
 - **Slot `30` onward:** User globals.

@@ -108,6 +108,9 @@ Execute a `.plain` file directly from the command line:
 go run cmd/plain/main.go path/to/script.plain
 ```
 
+`plain --help` (or `plain -h`) prints CLI usage. Passing more than one argument
+also reports usage instead of silently ignoring the extra arguments.
+
 ### Interactive REPL Mode
 Launch the CLI without arguments to start the interactive REPL:
 ```bash
@@ -157,11 +160,21 @@ Build and install a `VSIX` package with `make build` (or regenerate only the pac
 
 ### Zed (`support/plain-zed/`)
 
-To use the syntax configuration in Zed:
-
-Compile the extension bits provided using Rust.
+To use the syntax configuration in Zed, install the extension from the repository
+referenced by `support/plain-zed/extension.toml`. Zed fetches the `tree-sitter-plain`
+grammar at the pinned revision and compiles it to WASM automatically; no Rust
+toolchain is required.
 
 > NOTE: Zed ditched TextMate support in favour of Tree-sitter compiled WASM.
+
+To work on the grammar locally, use the npm/`tree-sitter-cli` workflow in
+`support/plain-zed/tree-sitter-plain`:
+
+```bash
+cd support/plain-zed/tree-sitter-plain
+npm install          # installs the tree-sitter-cli dev dependency
+npx tree-sitter generate
+```
 
 ### Vim / Neovim (`support/plain-vim/`)
 
@@ -193,10 +206,12 @@ plain/
 │   ├── modules/
 │   │   ├── console.go       # Built-in Console standard library module
 │   │   ├── decimal.go       # Built-in Decimal standard library module
+│   │   ├── environment.go   # Built-in Environment standard library module
 │   │   ├── file.go          # Built-in File standard library module
 │   │   ├── list.go          # Built-in List standard library module
 │   │   ├── math.go          # Built-in Math standard library module
 │   │   ├── random.go        # Built-in Random standard library module
+│   │   ├── registry.go      # Ordered standard module registry and slot constants
 │   │   ├── string.go        # Built-in String standard library module
 │   │   ├── struct.go        # Built-in Struct standard library module
 │   │   ├── system.go        # Built-in System standard library module
@@ -222,4 +237,4 @@ plain/
 
 ## Disclaimer
 
-This application was produced using AI (Gemini and Copilot).
+This application was produced using AI (Gemini, Copilot and OpenCode).

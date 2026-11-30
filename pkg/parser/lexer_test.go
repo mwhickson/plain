@@ -88,3 +88,109 @@ func TestLexerLineContinuation(t *testing.T) {
 		})
 	}
 }
+
+func TestLexerKeywordsAreCaseInsensitive(t *testing.T) {
+	tests := []struct {
+		input string
+		want  token.TokenType
+	}{
+		{"vAr", token.VAR},
+		{"aS", token.AS},
+		{"nUmErIc", token.NUMERIC},
+		{"cOnSt", token.CONST},
+		{"iF", token.IF},
+		{"tHeN", token.THEN},
+		{"eLsEiF", token.ELSEIF},
+		{"eLsE", token.ELSE},
+		{"eNd", token.END},
+		{"wHiLe", token.WHILE},
+		{"bReAk", token.BREAK},
+		{"fOr", token.FOR},
+		{"tO", token.TO},
+		{"sTeP", token.STEP},
+		{"sElEcT", token.SELECT},
+		{"cAsE", token.CASE},
+		{"fUnCtIoN", token.FUNCTION},
+		{"rEtUrN", token.RETURN},
+		{"sTrUcT", token.STRUCT},
+		{"tRuE", token.TRUE},
+		{"fAlSe", token.FALSE},
+		{"nOnE", token.NONE},
+		{"aNd", token.AND},
+		{"oR", token.OR},
+	}
+
+	for _, tt := range tests {
+		tok := parser.NewLexer(tt.input).NextToken()
+		if tok.Type != tt.want || tok.Literal != tt.input {
+			t.Errorf("NextToken(%q) = (%q, %q), want (%q, %q)", tt.input, tok.Type, tok.Literal, tt.want, tt.input)
+		}
+	}
+}
+
+func TestLexerOperatorsAndDelimiters(t *testing.T) {
+	input := `= == != < <= > >= + - * / . , ( ) [ ]`
+	tests := []struct {
+		expectedType    token.TokenType
+		expectedLiteral string
+	}{
+		{token.ASSIGN, "="},
+		{token.EQ, "=="},
+		{token.NOTEQ, "!="},
+		{token.LT, "<"},
+		{token.LTE, "<="},
+		{token.GT, ">"},
+		{token.GTE, ">="},
+		{token.PLUS, "+"},
+		{token.MINUS, "-"},
+		{token.ASTERISK, "*"},
+		{token.SLASH, "/"},
+		{token.PERIOD, "."},
+		{token.COMMA, ","},
+		{token.LPAREN, "("},
+		{token.RPAREN, ")"},
+		{token.LBRACKET, "["},
+		{token.RBRACKET, "]"},
+		{token.EOF, ""},
+	}
+
+	l := parser.NewLexer(input)
+	for i, expected := range tests {
+		got := l.NextToken()
+		if got.Type != expected.expectedType || got.Literal != expected.expectedLiteral {
+			t.Fatalf("token %d = (%q, %q), want (%q, %q)", i, got.Type, got.Literal, expected.expectedType, expected.expectedLiteral)
+		}
+	}
+}
+
+func TestLexerSkipsSingleQuoteComments(t *testing.T) {
+	input := "Var a As Numeric = 1 ' comment with = + - and 2\nVar b As Numeric = 2 ' trailing comment"
+	tests := []struct {
+		expectedType    token.TokenType
+		expectedLiteral string
+		expectedLine    int
+	}{
+		{token.VAR, "Var", 1},
+		{token.IDENT, "a", 1},
+		{token.AS, "As", 1},
+		{token.NUMERIC, "Numeric", 1},
+		{token.ASSIGN, "=", 1},
+		{token.NUMBER, "1", 1},
+		{token.VAR, "Var", 2},
+		{token.IDENT, "b", 2},
+		{token.AS, "As", 2},
+		{token.NUMERIC, "Numeric", 2},
+		{token.ASSIGN, "=", 2},
+		{token.NUMBER, "2", 2},
+		{token.EOF, "", 2},
+	}
+
+	l := parser.NewLexer(input)
+	for i, expected := range tests {
+		got := l.NextToken()
+		if got.Type != expected.expectedType || got.Literal != expected.expectedLiteral || got.Line != expected.expectedLine {
+			t.Fatalf("token %d = (%q, %q, line %d), want (%q, %q, line %d)",
+				i, got.Type, got.Literal, got.Line, expected.expectedType, expected.expectedLiteral, expected.expectedLine)
+		}
+	}
+}

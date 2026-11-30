@@ -8,6 +8,22 @@ import (
 	"strings"
 )
 
+var (
+	stdinReader     *bufio.Reader
+	stdinReaderFile *os.File
+)
+
+// consoleInputReader keeps a single buffered reader for os.Stdin. Creating a
+// new reader for every Input() call can discard lines that were buffered from
+// a pipe along with the first one.
+func consoleInputReader() *bufio.Reader {
+	if stdinReader == nil || stdinReaderFile != os.Stdin {
+		stdinReader = bufio.NewReader(os.Stdin)
+		stdinReaderFile = os.Stdin
+	}
+	return stdinReader
+}
+
 func GetConsoleModule() value.Value {
 	consoleMap := map[string]value.Value{
 		"Print": value.Value{
@@ -38,7 +54,7 @@ func GetConsoleModule() value.Value {
 				if len(args) > 0 {
 					fmt.Print(args[0].String())
 				}
-				reader := bufio.NewReader(os.Stdin)
+				reader := consoleInputReader()
 				text, err := reader.ReadString('\n')
 				if err != nil {
 					return value.NewString(""), err

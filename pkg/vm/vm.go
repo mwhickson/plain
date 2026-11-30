@@ -3,20 +3,22 @@ package vm
 import (
 	"errors"
 	"fmt"
+	"math"
 	"plain/pkg/bytecode"
 	"plain/pkg/modules"
 	"plain/pkg/value"
 )
 
 type VM struct {
-	chunk      *bytecode.Chunk
-	ip         int
-	stack      []value.Value
-	globals    map[byte]value.Value // Variable storage slot
-	frames     []Frame
-	frameIndex int
-	exitCode   int
-	exited     bool
+	chunk             *bytecode.Chunk
+	ip                int
+	stack             []value.Value
+	globals           map[byte]value.Value // Variable storage slot
+	frames            []Frame
+	frameIndex        int
+	handlerFrameIndex int // 0-based frame slot of an active error handler, 0 if none
+	exitCode          int
+	exited            bool
 }
 
 func NewVM(chunk *bytecode.Chunk) *VM {
@@ -44,9 +46,15 @@ func NewVM(chunk *bytecode.Chunk) *VM {
 }
 
 // Helper to execute a user-defined function/closure error handler
-func (vm *VM) executeHandlerClosure(closure *value.ClosureObject, arg value.Value) error {
+func (vm *VM) executeHandlerClosure(closure *value.ClosureObject, arg value.Value, originalErr error) error {
+	if closure == nil || closure.Fn == nil {
+		return fmt.Errorf("type error: error handler has no function body")
+	}
 	if closure.Fn.ParamCount < 1 {
 		return fmt.Errorf("error handler function must accept at least 1 parameter (error message)")
+	}
+	if vm.frameIndex >= len(vm.frames) {
+		return fmt.Errorf("call stack overflow in error handler: maximum %d frames", len(vm.frames))
 	}
 
 	// Save current instruction pointer to the active frame before switching
@@ -59,25 +67,34 @@ func (vm *VM) executeHandlerClosure(closure *value.ClosureObject, arg value.Valu
 		vm.Push(value.NewNone())
 	}
 
+	handlerFrame := vm.frameIndex
 	newFrame := Frame{
 		closure:     closure,
 		ip:          closure.Fn.InstructionStartIndex,
 		basePointer: basePtr,
 	}
 
-	if vm.frameIndex >= len(vm.frames) {
-		return fmt.Errorf("call stack overflow in error handler")
-	}
-
-	vm.frames[vm.frameIndex] = newFrame
+	vm.frames[handlerFrame] = newFrame
 	vm.frameIndex++
 	vm.ip = closure.Fn.InstructionStartIndex
+	vm.handlerFrameIndex = handlerFrame
 
-	// Continue VM execution loop for the handler
-	return vm.Run()
+	// Continue VM execution loop for the handler. Run() handles ExitRequest
+	// specially, so an exit from inside the handler still bypasses handlers.
+	if handlerErr := vm.Run(); handlerErr != nil {
+		return fmt.Errorf("error in error handler: %v (original error: %v)", handlerErr, originalErr)
+	}
+	return nil
 }
 
 func (vm *VM) handleError(err error) error {
+	// A fault raised while an error handler frame is still running must be
+	// reported instead of recursively invoking the handler again. OpReturn
+	// clears this marker once the handler frame has finished.
+	if vm.handlerFrameIndex != 0 {
+		return err
+	}
+
 	if modules.GlobalErrorHandler.Type == value.ValNone || modules.GlobalErrorHandler.Obj == nil {
 		return err // No handler registered, return original error
 	}
@@ -96,10 +113,10 @@ func (vm *VM) handleError(err error) error {
 	case *value.FunctionObject:
 		// Convert standard function object to a closure with no free vars and execute it
 		closure := &value.ClosureObject{Fn: handler, Free: nil}
-		return vm.executeHandlerClosure(closure, errMsg)
+		return vm.executeHandlerClosure(closure, errMsg, err)
 
 	case *value.ClosureObject:
-		return vm.executeHandlerClosure(handler, errMsg)
+		return vm.executeHandlerClosure(handler, errMsg, err)
 
 	default:
 		return err
@@ -126,6 +143,34 @@ func (vm *VM) Pop() (value.Value, error) {
 
 func (vm *VM) Push(val value.Value) {
 	vm.stack = append(vm.stack, val)
+}
+
+// readOperand reads the byte after the current opcode, reporting truncated
+// chunks instead of indexing past the end of the code slice.
+func (vm *VM) readOperand(op bytecode.Opcode) (byte, error) {
+	if vm.ip >= len(vm.chunk.Code) {
+		return 0, fmt.Errorf("truncated %s operand at instruction pointer %d", op, vm.ip-1)
+	}
+	operand := vm.chunk.Code[vm.ip]
+	vm.ip++
+	return operand, nil
+}
+
+// readJumpTarget reads a little-endian 16-bit jump target and validates it.
+func (vm *VM) readJumpTarget(op bytecode.Opcode) (int, error) {
+	low, err := vm.readOperand(op)
+	if err != nil {
+		return 0, err
+	}
+	high, err := vm.readOperand(op)
+	if err != nil {
+		return 0, err
+	}
+	target := int(low) | int(high)<<8
+	if target > len(vm.chunk.Code) {
+		return 0, fmt.Errorf("%s target %d out of bounds (code size %d)", op, target, len(vm.chunk.Code))
+	}
+	return target, nil
 }
 
 func (vm *VM) Run() error {
@@ -194,8 +239,11 @@ func (vm *VM) runLoop() error {
 			}
 
 		case bytecode.OpBuildList:
-			numElements := int(vm.chunk.Code[vm.ip])
-			vm.ip++
+			count, err := vm.readOperand(bytecode.OpBuildList)
+			if err != nil {
+				return err
+			}
+			numElements := int(count)
 
 			elements := make([]value.Value, numElements)
 			// Pop elements in reverse order since they were pushed sequentially
@@ -214,8 +262,10 @@ func (vm *VM) runLoop() error {
 			vm.Push(listVal)
 
 		case bytecode.OpBuildStruct:
-			constIdx := vm.chunk.Code[vm.ip]
-			vm.ip++
+			constIdx, err := vm.readOperand(bytecode.OpBuildStruct)
+			if err != nil {
+				return err
+			}
 			if int(constIdx) >= len(vm.chunk.Constants) {
 				return fmt.Errorf("constant index %d out of bounds", constIdx)
 			}
@@ -223,18 +273,30 @@ func (vm *VM) runLoop() error {
 			if template.Type != value.ValStruct {
 				return fmt.Errorf("constant %d is not a struct template", constIdx)
 			}
+			if _, ok := template.Obj.(map[string]value.Value); !ok {
+				return fmt.Errorf("constant %d is not a well-formed struct template", constIdx)
+			}
 			vm.Push(cloneValue(template))
 
 		case bytecode.OpCall:
-			argCount := int(vm.chunk.Code[vm.ip])
-			vm.ip++
+			argCountByte, err := vm.readOperand(bytecode.OpCall)
+			if err != nil {
+				return err
+			}
+			argCount := int(argCountByte)
 
 			// The function object is located on the stack just below the arguments
 			calleeIdx := len(vm.stack) - argCount - 1
+			if calleeIdx < 0 {
+				return fmt.Errorf("call stack underflow: call needs a callee and %d arguments, stack size %d", argCount, len(vm.stack))
+			}
 			callee := vm.stack[calleeIdx]
 
 			if callee.Type == value.ValBuiltin {
-				fn := callee.Obj.(value.BuiltinFunction)
+				fn, ok := callee.Obj.(value.BuiltinFunction)
+				if !ok || fn == nil {
+					return fmt.Errorf("type error: malformed builtin function")
+				}
 				args := vm.stack[calleeIdx+1:]
 
 				// Pop callee and arguments off the stack
@@ -268,16 +330,31 @@ func (vm *VM) runLoop() error {
 				var closure *value.ClosureObject
 				switch callee.Type {
 				case value.ValClosure:
-					closure = callee.Obj.(*value.ClosureObject)
+					cl, ok := callee.Obj.(*value.ClosureObject)
+					if !ok || cl == nil {
+						return fmt.Errorf("type error: malformed closure")
+					}
+					closure = cl
 				case value.ValFunction:
-					fnObj := callee.Obj.(*value.FunctionObject)
+					fnObj, ok := callee.Obj.(*value.FunctionObject)
+					if !ok || fnObj == nil {
+						return fmt.Errorf("type error: malformed function")
+					}
 					closure = &value.ClosureObject{Fn: fnObj, Free: nil}
 				default:
 					return fmt.Errorf("type error: can only call functions or closures, got %s", callee.Type)
 				}
+				if closure.Fn == nil {
+					return fmt.Errorf("type error: function has no body")
+				}
 
 				if numArgs != closure.Fn.ParamCount {
 					return fmt.Errorf("wrong number of arguments: want %d, got %d", closure.Fn.ParamCount, numArgs)
+				}
+
+				// Check capacity before mutating the caller frame or the stack.
+				if vm.frameIndex >= len(vm.frames) {
+					return fmt.Errorf("call stack overflow: maximum %d frames", len(vm.frames))
 				}
 
 				// Save current frame's IP before switching
@@ -307,19 +384,26 @@ func (vm *VM) runLoop() error {
 			}
 
 		case bytecode.OpClosure:
-			constIdx := vm.chunk.Code[vm.ip]
-			vm.ip++
-			numFree := vm.chunk.Code[vm.ip]
-			vm.ip++
+			constIdx, err := vm.readOperand(bytecode.OpClosure)
+			if err != nil {
+				return err
+			}
+			numFree, err := vm.readOperand(bytecode.OpClosure)
+			if err != nil {
+				return err
+			}
 
 			if int(constIdx) >= len(vm.chunk.Constants) {
 				return fmt.Errorf("constant index %d out of bounds", constIdx)
 			}
 
 			fnVal := vm.chunk.Constants[constIdx]
-			fnObj, ok := fnVal.Obj.(*value.FunctionObject)
-			if !ok {
+			if fnVal.Type != value.ValFunction {
 				return fmt.Errorf("constant %d is not a function object", constIdx)
+			}
+			fnObj, ok := fnVal.Obj.(*value.FunctionObject)
+			if !ok || fnObj == nil {
+				return fmt.Errorf("constant %d is not a well-formed function object", constIdx)
 			}
 
 			freeValues := make([]value.Value, numFree)
@@ -361,14 +445,21 @@ func (vm *VM) runLoop() error {
 			if err != nil {
 				return err
 			}
-			equal := (a.Type == b.Type && a.Num == b.Num && a.Str == b.Str)
-			vm.Push(value.NewBoolean(equal))
+			vm.Push(value.NewBoolean(value.ScalarEqual(a, b)))
 
 		case bytecode.OpGetProperty:
-			constIdx := vm.chunk.Code[vm.ip]
-			vm.ip++
+			constIdx, err := vm.readOperand(bytecode.OpGetProperty)
+			if err != nil {
+				return err
+			}
+			if int(constIdx) >= len(vm.chunk.Constants) {
+				return fmt.Errorf("constant index %d out of bounds", constIdx)
+			}
 
 			propNameVal := vm.chunk.Constants[constIdx]
+			if propNameVal.Type != value.ValString {
+				return fmt.Errorf("constant %d is not a property name", constIdx)
+			}
 			propName := propNameVal.Str
 
 			targetVal, err := vm.Pop()
@@ -377,7 +468,10 @@ func (vm *VM) runLoop() error {
 			}
 
 			if targetVal.Type == value.ValStruct {
-				m := targetVal.Obj.(map[string]value.Value)
+				m, ok := targetVal.Obj.(map[string]value.Value)
+				if !ok {
+					return fmt.Errorf("type error: malformed struct value")
+				}
 				val, exists := m[propName]
 				if !exists {
 					return fmt.Errorf("struct has no property '%s'", propName)
@@ -428,7 +522,13 @@ func (vm *VM) runLoop() error {
 				if indexVal.Type != value.ValNumeric {
 					return fmt.Errorf("type error: list index must be numeric, got %s", indexVal.Type)
 				}
-				list := leftVal.Obj.([]value.Value)
+				if math.IsNaN(indexVal.Num) || math.IsInf(indexVal.Num, 0) || math.Trunc(indexVal.Num) != indexVal.Num {
+					return fmt.Errorf("type error: list index must be a finite whole number, got %v", indexVal.Num)
+				}
+				list, ok := leftVal.Obj.([]value.Value)
+				if !ok {
+					return fmt.Errorf("type error: malformed list value")
+				}
 
 				// 1-based indexing adjustment: convert user index to 0-based slice index
 				idx := int(indexVal.Num) - 1
@@ -442,12 +542,17 @@ func (vm *VM) runLoop() error {
 			}
 
 		case bytecode.OpJump:
-			target := int(vm.chunk.Code[vm.ip]) | int(vm.chunk.Code[vm.ip+1])<<8
+			target, err := vm.readJumpTarget(bytecode.OpJump)
+			if err != nil {
+				return err
+			}
 			vm.ip = target
 
 		case bytecode.OpJumpIfFalse:
-			target := int(vm.chunk.Code[vm.ip]) | int(vm.chunk.Code[vm.ip+1])<<8
-			vm.ip += 2
+			target, err := vm.readJumpTarget(bytecode.OpJumpIfFalse)
+			if err != nil {
+				return err
+			}
 
 			condition, err := vm.Pop()
 			if err != nil {
@@ -456,7 +561,7 @@ func (vm *VM) runLoop() error {
 
 			isFalse := false
 			if condition.Type == value.ValBoolean {
-				isFalse = (condition.Num == 0) // assuming boolean stored 0/1 in Num
+				isFalse = !condition.Bool
 			} else if condition.Type == value.ValNumeric {
 				isFalse = (condition.Num == 0)
 			} else if condition.Type == value.ValNone {
@@ -468,8 +573,10 @@ func (vm *VM) runLoop() error {
 			}
 
 		case bytecode.OpLoadFree:
-			freeIndex := vm.chunk.Code[vm.ip]
-			vm.ip++
+			freeIndex, err := vm.readOperand(bytecode.OpLoadFree)
+			if err != nil {
+				return err
+			}
 			currentFrame := vm.frames[vm.frameIndex-1]
 			if currentFrame.closure == nil {
 				return fmt.Errorf("no active closure in root frame")
@@ -481,8 +588,10 @@ func (vm *VM) runLoop() error {
 			vm.Push(val)
 
 		case bytecode.OpLoadLocal:
-			slotIndex := vm.chunk.Code[vm.ip]
-			vm.ip++
+			slotIndex, err := vm.readOperand(bytecode.OpLoadLocal)
+			if err != nil {
+				return err
+			}
 			currentFrame := vm.frames[vm.frameIndex-1]
 			stackIndex := currentFrame.basePointer + int(slotIndex)
 			if stackIndex >= len(vm.stack) {
@@ -492,8 +601,10 @@ func (vm *VM) runLoop() error {
 			vm.Push(val)
 
 		case bytecode.OpLoadVar:
-			dataIndex := vm.chunk.Code[vm.ip]
-			vm.ip++
+			dataIndex, err := vm.readOperand(bytecode.OpLoadVar)
+			if err != nil {
+				return err
+			}
 			val, exists := vm.globals[dataIndex]
 			if !exists {
 				return fmt.Errorf("undefined variable index %d", dataIndex)
@@ -548,18 +659,23 @@ func (vm *VM) runLoop() error {
 			if err != nil {
 				return err
 			}
-			neq := !(a.Type == b.Type && a.Num == b.Num && a.Str == b.Str)
-			vm.Push(value.NewBoolean(neq))
+			vm.Push(value.NewBoolean(!value.ScalarEqual(a, b)))
 
 		case bytecode.OpPushConst:
-			constIdx := vm.chunk.Code[vm.ip]
-			vm.ip++
+			constIdx, err := vm.readOperand(bytecode.OpPushConst)
+			if err != nil {
+				return err
+			}
 			if int(constIdx) >= len(vm.chunk.Constants) {
 				return fmt.Errorf("constant index %d out of bounds", constIdx)
 			}
 			vm.Push(vm.chunk.Constants[constIdx])
 
 		case bytecode.OpReturn:
+			if vm.frameIndex <= 1 {
+				return fmt.Errorf("Return statement outside of a function")
+			}
+
 			// Pop return value
 			retVal, err := vm.Pop()
 			if err != nil {
@@ -569,6 +685,11 @@ func (vm *VM) runLoop() error {
 			// Pop current frame
 			vm.frameIndex--
 			currentFrame := vm.frames[vm.frameIndex]
+
+			// A handler frame has finished; later faults may be handled again.
+			if vm.handlerFrameIndex > 0 && vm.frameIndex == vm.handlerFrameIndex {
+				vm.handlerFrameIndex = 0
+			}
 
 			// Reset stack pointer back to frame base pointer
 			vm.stack = vm.stack[:currentFrame.basePointer]
@@ -581,10 +702,18 @@ func (vm *VM) runLoop() error {
 			vm.Push(retVal)
 
 		case bytecode.OpSetProperty:
-			constIdx := vm.chunk.Code[vm.ip]
-			vm.ip++
+			constIdx, err := vm.readOperand(bytecode.OpSetProperty)
+			if err != nil {
+				return err
+			}
+			if int(constIdx) >= len(vm.chunk.Constants) {
+				return fmt.Errorf("constant index %d out of bounds", constIdx)
+			}
 
 			propNameVal := vm.chunk.Constants[constIdx]
+			if propNameVal.Type != value.ValString {
+				return fmt.Errorf("constant %d is not a property name", constIdx)
+			}
 			propName := propNameVal.Str
 
 			val, err := vm.Pop()
@@ -598,15 +727,20 @@ func (vm *VM) runLoop() error {
 			}
 
 			if targetVal.Type == value.ValStruct {
-				m := targetVal.Obj.(map[string]value.Value)
+				m, ok := targetVal.Obj.(map[string]value.Value)
+				if !ok {
+					return fmt.Errorf("type error: malformed struct value")
+				}
 				m[propName] = val
 			} else {
 				return fmt.Errorf("type error: property assignment unsupported for type %s", targetVal.Type)
 			}
 
 		case bytecode.OpStoreLocal:
-			slotIndex := vm.chunk.Code[vm.ip]
-			vm.ip++
+			slotIndex, err := vm.readOperand(bytecode.OpStoreLocal)
+			if err != nil {
+				return err
+			}
 			currentFrame := vm.frames[vm.frameIndex-1]
 			stackIndex := currentFrame.basePointer + int(slotIndex)
 			if stackIndex >= len(vm.stack) {
@@ -619,8 +753,13 @@ func (vm *VM) runLoop() error {
 			vm.stack[stackIndex] = val
 
 		case bytecode.OpStoreVar:
-			dataIndex := vm.chunk.Code[vm.ip]
-			vm.ip++
+			dataIndex, err := vm.readOperand(bytecode.OpStoreVar)
+			if err != nil {
+				return err
+			}
+			if dataIndex < modules.UserGlobalStart {
+				return fmt.Errorf("cannot assign to reserved global slot %d", dataIndex)
+			}
 			val, err := vm.Pop()
 			if err != nil {
 				return err
@@ -652,14 +791,20 @@ func (vm *VM) runLoop() error {
 func cloneValue(val value.Value) value.Value {
 	switch val.Type {
 	case value.ValList:
-		elements := val.Obj.([]value.Value)
+		elements, ok := val.Obj.([]value.Value)
+		if !ok {
+			return val
+		}
 		cloned := make([]value.Value, len(elements))
 		for i, element := range elements {
 			cloned[i] = cloneValue(element)
 		}
 		val.Obj = cloned
 	case value.ValStruct:
-		fields := val.Obj.(map[string]value.Value)
+		fields, ok := val.Obj.(map[string]value.Value)
+		if !ok {
+			return val
+		}
 		cloned := make(map[string]value.Value, len(fields))
 		for name, field := range fields {
 			cloned[name] = cloneValue(field) // Recursively clone fields, including nested lists

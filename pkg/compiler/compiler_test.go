@@ -1133,3 +1133,86 @@ func TestListExampleCompilesAndRunsToMenu(t *testing.T) {
 		t.Fatalf("list example output did not reach menu: %q", output)
 	}
 }
+
+func TestCompilerUnaryMinusVariableInitializer(t *testing.T) {
+	p := parser.NewParser(parser.NewLexer(`Var n As Numeric = -1`))
+	program := p.ParseProgram()
+	if len(p.Errors()) > 0 {
+		t.Fatalf("parser errors: %v", p.Errors())
+	}
+
+	comp := compiler.New()
+	if err := comp.Compile(program); err != nil {
+		t.Fatalf("compiler error: %v", err)
+	}
+	machine := vm.NewVM(comp.Bytecode())
+	if err := machine.Run(); err != nil {
+		t.Fatalf("vm execution error: %v", err)
+	}
+
+	got, exists := userGlobal(machine, 0)
+	if !exists || got.Type != value.ValNumeric || got.Num != -1 {
+		t.Fatalf("n = %v, want -1", got)
+	}
+}
+
+func TestCompilerTopLevelReturnRejected(t *testing.T) {
+	p := parser.NewParser(parser.NewLexer(`Return 1`))
+	program := p.ParseProgram()
+	if len(p.Errors()) > 0 {
+		t.Fatalf("parser errors: %v", p.Errors())
+	}
+
+	comp := compiler.New()
+	err := comp.Compile(program)
+	if err == nil || err.Error() != "Return statement outside of a function" {
+		t.Fatalf("compiler error = %v, want Return statement outside of a function", err)
+	}
+}
+
+func TestCompilerReturnAllowedInsideNestedFunctions(t *testing.T) {
+	input := `
+	Function Outer() As Numeric
+		Function Inner() As Numeric
+			Return 7
+		End Function
+		Return Inner()
+	End Function
+
+	Const result As Numeric = Outer()
+	`
+
+	p := parser.NewParser(parser.NewLexer(input))
+	program := p.ParseProgram()
+	if len(p.Errors()) > 0 {
+		t.Fatalf("parser errors: %v", p.Errors())
+	}
+
+	comp := compiler.New()
+	if err := comp.Compile(program); err != nil {
+		t.Fatalf("compiler error: %v", err)
+	}
+	machine := vm.NewVM(comp.Bytecode())
+	if err := machine.Run(); err != nil {
+		t.Fatalf("vm execution error: %v", err)
+	}
+
+	result, exists := userGlobal(machine, 1)
+	if !exists || result.Type != value.ValNumeric || result.Num != 7 {
+		t.Fatalf("result = %v, want 7", result)
+	}
+}
+
+func TestCompilerRejectsModuleAssignment(t *testing.T) {
+	p := parser.NewParser(parser.NewLexer(`Console = 1`))
+	program := p.ParseProgram()
+	if len(p.Errors()) > 0 {
+		t.Fatalf("parser errors: %v", p.Errors())
+	}
+
+	comp := compiler.New()
+	err := comp.Compile(program)
+	if err == nil || err.Error() != "cannot assign to constant: Console" {
+		t.Fatalf("compiler error = %v, want cannot assign to constant: Console", err)
+	}
+}

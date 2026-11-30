@@ -37,8 +37,7 @@ func listContains(args []value.Value) (value.Value, error) {
 	target := args[1]
 
 	for _, item := range list {
-		// Basic equality check matching VM Eq logic
-		if item.Type == target.Type && item.Num == target.Num && item.Str == target.Str {
+		if value.ScalarEqual(item, target) {
 			return value.NewBoolean(true), nil
 		}
 	}

@@ -74,6 +74,14 @@ func NewString(s string) Value {
 	return Value{Type: ValString, Str: s} // assuming Str field exists
 }
 
+// ScalarEqual compares scalar values by type and scalar payload. Composite
+// values (lists, structs, closures, functions and builtins) are only equal
+// when they have the same type and empty scalar fields; no structural
+// comparison is performed.
+func ScalarEqual(a, b Value) bool {
+	return a.Type == b.Type && a.Num == b.Num && a.Str == b.Str && a.Bool == b.Bool
+}
+
 func (v Value) MatchesTypeName(typeName string) bool {
 	switch typeName {
 	case "Boolean":
@@ -99,14 +107,25 @@ func (v Value) String() string {
 			return "True"
 		}
 		return "False"
+	case ValBuiltin:
+		return "<builtin>"
 	case ValClosure:
-		cl := v.Obj.(*ClosureObject)
+		cl, ok := v.Obj.(*ClosureObject)
+		if !ok || cl == nil || cl.Fn == nil {
+			return "<closure?>"
+		}
 		return fmt.Sprintf("<closure %s>", cl.Fn.Name)
 	case ValFunction:
-		fn := v.Obj.(*FunctionObject)
+		fn, ok := v.Obj.(*FunctionObject)
+		if !ok || fn == nil {
+			return "<fn?>"
+		}
 		return fmt.Sprintf("<fn %s>", fn.Name)
 	case ValList:
-		list := v.Obj.([]Value)
+		list, ok := v.Obj.([]Value)
+		if !ok {
+			return "[]"
+		}
 		elements := []string{}
 		for _, el := range list {
 			elements = append(elements, el.String())
@@ -117,7 +136,10 @@ func (v Value) String() string {
 	case ValString:
 		return v.Str
 	case ValStruct:
-		m := v.Obj.(map[string]Value)
+		m, ok := v.Obj.(map[string]Value)
+		if !ok {
+			return "{}"
+		}
 		pairs := []string{}
 		for k, val := range m {
 			pairs = append(pairs, k+": "+val.String())
@@ -134,6 +156,8 @@ func (vt ValueType) String() string {
 		return "None"
 	case ValBoolean:
 		return "Boolean"
+	case ValBuiltin:
+		return "Builtin"
 	case ValClosure:
 		return "Closure"
 	case ValFunction:

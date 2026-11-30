@@ -586,8 +586,24 @@ func (p *Parser) parseNoneLiteral() ast.Expression {
 }
 
 func (p *Parser) parsePrefixExpression() ast.Expression {
-	// e.g., -10
-	return nil // Expand later if needed for PoC
+	// Unary minus is desugared to (0 - operand), so no separate opcode is needed.
+	operatorToken := p.curToken
+	p.nextToken()
+
+	operand := p.parseExpression(PREFIX)
+	if operand == nil {
+		return nil
+	}
+
+	return &ast.InfixExpression{
+		Token:    operatorToken,
+		Operator: "-",
+		Left: &ast.IntegerLiteral{
+			Token: token.Token{Type: token.NUMBER, Literal: "0", Line: operatorToken.Line},
+			Value: 0,
+		},
+		Right: operand,
+	}
 }
 
 func (p *Parser) parsePropertyAccessExpression(left ast.Expression) ast.Expression {

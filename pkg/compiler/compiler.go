@@ -701,6 +701,9 @@ func (c *Compiler) Compile(node ast.Node) error {
 		c.chunk.WriteByte(constIdx)
 
 	case *ast.ReturnStatement:
+		if !c.inFunction {
+			return fmt.Errorf("Return statement outside of a function")
+		}
 		if n.ReturnValue != nil {
 			if err := c.Compile(n.ReturnValue); err != nil {
 				return err
@@ -893,9 +896,10 @@ func (c *Compiler) defaultValue(typeName string, constructing map[string]bool) (
 
 func (c *Compiler) registerGlobalModule(name string, slot byte) {
 	symbol := Symbol{
-		Name:  name,
-		Scope: GlobalScope,
-		Index: slot,
+		Name:      name,
+		Scope:     GlobalScope,
+		Index:     slot,
+		Immutable: true,
 	}
 	c.symbolTable.Store[name] = symbol
 	c.variableTypes[name] = "Struct" // Modules are struct namespaces
