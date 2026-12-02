@@ -8,4 +8,9 @@ I have no illusions that I'll finish `Advent of Code` (at least not before Adven
 
 ## Day 1: Dusty Shed
 
-TODO: ...
+Well, that was easy enough... but, exposed some ugliness in PLAIN.
+
+- Lists need work (sorting, duplication, indexing)
+- Setting up a default `Struct` to serve my "top 3" variables (for most and least common) resulted in writes updating all variables
+
+I could run out of road fast, but I should be able to nudge the language along to get a little more travel in.
