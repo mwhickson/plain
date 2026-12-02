@@ -36,3 +36,6 @@ go.work.sum
 *.njsproj
 *.sln
 *.swp
+
+# advent of code
+examples/aoc/**/data.txt

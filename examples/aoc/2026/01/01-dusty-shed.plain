@@ -1,0 +1,233 @@
+'
+' Advent of Code 2026
+' 01 - Dusty Shed
+' https://adventofcode.com/2026/day/1
+'
+
+Const ERROR_NO_ERRORS_SUCCESS As Numeric = 0
+
+Const DATA_DIR As String = Environment.GetScriptDir() + "/"
+Const SAMPLE_FILE As String = "sample.txt"
+Const DATA_FILE As String = "data.txt"
+
+System.SetErrorHandler(MyErrorHandler)
+Const Result As Numeric = Main()
+System.Exit(Result)
+
+'----------
+
+Function Main() As Numeric
+
+	' Const lines As List = String.Split(File.ReadText(DATA_DIR + SAMPLE_FILE), Environment.NewLine()) 'DEBUG:
+	Const lines As List = String.Split(File.ReadText(DATA_DIR + DATA_FILE), Environment.NewLine())
+	Var entries As List 'Of Entry
+
+	' collect and count ids
+
+	For i As Numeric = 1 To List.Len(lines)
+		Var line As String = lines[i]
+		If String.Len(String.Trim(line)) > 0 And String.ToNumeric(line) > 0 Then
+			Var id As Numeric = String.ToNumeric(line)
+
+			Var index As Numeric = FindEntryIndex(id, entries)
+			If index == 0 Then
+				Var e As Entry = MakeEntry(id, 1)
+				entries = List.Append(entries, e)
+			Else
+				Var e As Entry = entries[index]
+				e.Count = e.Count + 1
+				entries = List.Update(entries, index, e)
+			End If
+
+			'Console.PrintLine("Line " + String.FromNumeric(i) + ": " + String.FromNumeric(e.ID) + " (" + String.FromNumeric(e.Count) + ")") 'DEBUG:
+		End If
+	End For
+
+	' get three most common ids
+
+	'Const defaultEntry As Entry = MakeEntry(0, 0)
+	'WARN: defaultEntry can't be default (it's shared so first write wins)
+
+	Const lookupMost As Numeric = GetMostCommon(DuplicateList(entries))
+	Console.PrintLine("Lookup [Most Common]: " + String.FromNumeric(lookupMost))
+
+	Const lookupLeast As Numeric = GetLeastCommon(DuplicateList(entries))
+	Console.PrintLine("Lookup [Least Common]: " + String.FromNumeric(lookupLeast))
+
+	' exit cleanly
+	Return ERROR_NO_ERRORS_SUCCESS
+
+End Function
+
+Function MyErrorHandler(errMsg As String)
+    Console.Print("Caught runtime error: " + errMsg)
+End Function
+
+'----------
+
+Struct Entry
+	ID As Numeric
+	Count As Numeric
+End Struct
+
+Function DuplicateList(entries As List)
+	Var dupe As List
+	For i As Numeric = 1 To List.Len(entries)
+		Const e As Entry = entries[i]
+		dupe = List.Append(dupe, MakeEntry(e.ID, e.Count))
+	End For
+	Return dupe
+End Function
+
+Function FindEntry(id As Numeric, entries As List) As Entry
+	Var e As Entry = MakeEntry(0, 0)
+	For i As Numeric = 1 To List.Len(entries)
+		If id == entries[i].ID Then
+			e.ID = entries[i].ID
+			e.Count = entries[i].Count
+			Break
+		End If
+	End For
+	Return e
+End Function
+
+Function FindEntryIndex(id As Numeric, entries As List) As Entry
+	Var e As Entry = MakeEntry(0, 0)
+	Var index As Numeric = 0
+	For i As Numeric = 1 To List.Len(entries)
+		If id == entries[i].ID Then
+			index = i
+			Break
+		End If
+	End For
+	Return index
+End Function
+
+Function GetLeastCommon(entries As List) As Numeric
+	Const entry1 As Entry = MakeEntry(0, 1000000)
+	Const entry2 As Entry = MakeEntry(0, 1000000)
+	Const entry3 As Entry = MakeEntry(0, 1000000)
+
+	If List.Len(entries) > 0 Then
+		'YUCK: better language features would help here, but would recursion work in a pinch?
+		'FIX:
+
+		Var entry1Index As Numeric = 0
+		For i As Numeric = 1 To List.Len(entries)
+			Var e As Entry = entries[i]
+			If e.ID > 0 And e.Count > 0 Then
+			 	If e.ID != entry1.ID And e.Count < entry1.Count Then
+					entry1Index = i
+					entry1.ID = e.ID
+					entry1.Count = e.Count
+				End If
+			End If
+		End For
+
+		entries = List.Delete(entries, entry1Index)
+
+		Var entry2Index As Numeric = 0
+		For i As Numeric = 1 To List.Len(entries)
+			Var e As Entry = entries[i]
+			If e.ID > 0 And e.Count > 0 Then
+			 	If e.ID != entry2.ID And e.Count < entry2.Count Then
+					entry2Index = i
+					entry2.ID = e.ID
+					entry2.Count = e.Count
+				End If
+			End If
+		End For
+
+		entries = List.Delete(entries, entry2Index)
+
+		Var entry3Index As Numeric = 0
+		For i As Numeric = 1 To List.Len(entries)
+			Var e As Entry = entries[i]
+			If e.ID > 0 And e.Count > 0 Then
+			 	If e.ID != entry3.ID And e.Count < entry3.Count Then
+					entry3Index = i
+					entry3.ID = e.ID
+					entry3.Count = e.Count
+				End If
+			End If
+		End For
+	End If
+
+	' Console.PrintLine("Entry 1: " + String.FromNumeric(entry1.ID) + " (" + String.FromNumeric(entry1.Count) + ")") 'DEBUG:
+	' Console.PrintLine("Entry 2: " + String.FromNumeric(entry2.ID) + " (" + String.FromNumeric(entry2.Count) + ")") 'DEBUG:
+	' Console.PrintLine("Entry 3: " + String.FromNumeric(entry3.ID) + " (" + String.FromNumeric(entry3.Count) + ")") 'DEBUG:
+
+	' generate id product (multiply three least common ids)
+
+	Const lookup As Numeric = entry1.ID * entry2.ID * entry3.ID
+
+	Return lookup
+End Function
+
+Function GetMostCommon(entries As List) As Numeric
+	Const entry1 As Entry = MakeEntry(0, 0)
+	Const entry2 As Entry = MakeEntry(0, 0)
+	Const entry3 As Entry = MakeEntry(0, 0)
+
+	If List.Len(entries) > 0 Then
+		'YUCK: better language features would help here, but would recursion work in a pinch?
+		'FIX:
+
+		Var entry1Index As Numeric = 0
+		For i As Numeric = 1 To List.Len(entries)
+			Var e As Entry = entries[i]
+			If e.ID > 0 And e.Count > 0 Then
+			 	If e.ID != entry1.ID And e.Count > entry1.Count Then
+					entry1Index = i
+					entry1.ID = e.ID
+					entry1.Count = e.Count
+				End If
+			End If
+		End For
+
+		entries = List.Delete(entries, entry1Index)
+
+		Var entry2Index As Numeric = 0
+		For i As Numeric = 1 To List.Len(entries)
+			Var e As Entry = entries[i]
+			If e.ID > 0 And e.Count > 0 Then
+			 	If e.ID != entry2.ID And e.Count > entry2.Count Then
+					entry2Index = i
+					entry2.ID = e.ID
+					entry2.Count = e.Count
+				End If
+			End If
+		End For
+
+		entries = List.Delete(entries, entry2Index)
+
+		Var entry3Index As Numeric = 0
+		For i As Numeric = 1 To List.Len(entries)
+			Var e As Entry = entries[i]
+			If e.ID > 0 And e.Count > 0 Then
+			 	If e.ID != entry3.ID And e.Count > entry3.Count Then
+					entry3Index = i
+					entry3.ID = e.ID
+					entry3.Count = e.Count
+				End If
+			End If
+		End For
+	End If
+
+	' Console.PrintLine("Entry 1: " + String.FromNumeric(entry1.ID) + " (" + String.FromNumeric(entry1.Count) + ")") 'DEBUG:
+	' Console.PrintLine("Entry 2: " + String.FromNumeric(entry2.ID) + " (" + String.FromNumeric(entry2.Count) + ")") 'DEBUG:
+	' Console.PrintLine("Entry 3: " + String.FromNumeric(entry3.ID) + " (" + String.FromNumeric(entry3.Count) + ")") 'DEBUG:
+
+	' generate id product (multiply three most common ids)
+
+	Const lookup As Numeric = entry1.ID * entry2.ID * entry3.ID
+
+	Return lookup
+End Function
+
+Function MakeEntry(id As Numeric, count As Numeric) As Entry
+	Var e As Entry
+	e.ID = id
+	e.Count = count
+	Return e
+End Function
