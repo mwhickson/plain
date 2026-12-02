@@ -324,23 +324,6 @@ Function NormalizeIndex(index As List) As List
 	Return normalizedEntries
 End Function
 
-Function TruncateAndPadText(t As String, maxLength As Numeric, paddingText As String) As String
-	'Console.PrintLine("TruncateAndPadText() " + t + " | " + String.FromNumeric(maxLength) + " | [" + paddingText + "]") 'DEBUG:
-    Var paddedText As String = t
-    Var currentTextLength As Numeric = String.Len(t)
-    If currentTextLength > maxLength Then
-        paddedText = String.Left(paddedText, maxLength)
-    ElseIf currentTextLength < maxLength Then
-        Var paddingLength As Numeric = (maxLength - currentTextLength) / String.Len(paddingText)
-        For i As Numeric = 1 To paddingLength
-            paddedText = paddedText + paddingText
-        End For
-    Else
-        'PASS: leave it alone, it's fine!
-    End If
-    Return paddedText
-End Function
-
 Function SaveTask(t As Task)
     If t.Order > 0 Then
         Const savefile As String = DATA_DIR + String.FromNumeric(t.Order) + ".txt"
@@ -360,6 +343,23 @@ Function SaveTask(t As Task)
     End If
 End Function
 
+Function TruncateAndPadText(t As String, maxLength As Numeric, paddingText As String) As String
+	'Console.PrintLine("TruncateAndPadText() " + t + " | " + String.FromNumeric(maxLength) + " | [" + paddingText + "]") 'DEBUG:
+    Var paddedText As String = t
+    Var currentTextLength As Numeric = String.Len(t)
+    If currentTextLength > maxLength Then
+        paddedText = String.Left(paddedText, maxLength)
+    ElseIf currentTextLength < maxLength Then
+        Var paddingLength As Numeric = (maxLength - currentTextLength) / String.Len(paddingText)
+        For i As Numeric = 1 To paddingLength
+            paddedText = paddedText + paddingText
+        End For
+    Else
+        'PASS: leave it alone, it's fine!
+    End If
+    Return paddedText
+End Function
+
 Function UpdateIndex(t As Task, shouldDelete As Boolean)
     Const indexfile As String = DATA_DIR + INDEX_FILE
     If t.Order > 0 And File.Exists(indexfile) Then
@@ -375,6 +375,7 @@ Function UpdateIndex(t As Task, shouldDelete As Boolean)
 
         If found == False Then
         	entries = List.Append(entries, t.Order)
+         	entries = NormalizeIndex(entries)
          	Var newEntries As String = String.Join(entries, Environment.NewLine())
          	File.WriteText(indexfile, newEntries)
         End If
