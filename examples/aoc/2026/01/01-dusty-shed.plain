@@ -104,9 +104,9 @@ Function FindEntryIndex(id As Numeric, entries As List) As Entry
 End Function
 
 Function GetLeastCommon(entries As List) As Numeric
-	Const entry1 As Entry = MakeEntry(0, 1000000)
-	Const entry2 As Entry = MakeEntry(0, 1000000)
-	Const entry3 As Entry = MakeEntry(0, 1000000)
+	Var entry1 As Entry = MakeEntry(0, 1000000)
+	Var entry2 As Entry = MakeEntry(0, 1000000)
+	Var entry3 As Entry = MakeEntry(0, 1000000)
 
 	If List.Len(entries) > 0 Then
 		'YUCK: better language features would help here, but would recursion work in a pinch?
@@ -165,9 +165,9 @@ Function GetLeastCommon(entries As List) As Numeric
 End Function
 
 Function GetMostCommon(entries As List) As Numeric
-	Const entry1 As Entry = MakeEntry(0, 0)
-	Const entry2 As Entry = MakeEntry(0, 0)
-	Const entry3 As Entry = MakeEntry(0, 0)
+	Var entry1 As Entry = MakeEntry(0, 0)
+	Var entry2 As Entry = MakeEntry(0, 0)
+	Var entry3 As Entry = MakeEntry(0, 0)
 
 	If List.Len(entries) > 0 Then
 		'YUCK: better language features would help here, but would recursion work in a pinch?
