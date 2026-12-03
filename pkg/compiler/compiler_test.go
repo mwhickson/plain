@@ -22,39 +22,25 @@ func userGlobal(machine *vm.VM, offset byte) (value.Value, bool) {
 }
 
 func TestCompilerExpressionCompilation(t *testing.T) {
-	input := `10 + 20`
+	input := `Var result As Numeric = 10 + 20`
 
-	// 1. Lex & Parse
 	l := parser.NewLexer(input)
 	p := parser.NewParser(l)
 	program := p.ParseProgram()
-
 	if len(p.Errors()) > 0 {
 		t.Fatalf("parser errors: %v", p.Errors())
 	}
-
-	// 2. Compile
 	comp := compiler.New()
 	if err := comp.Compile(program); err != nil {
 		t.Fatalf("compiler error: %v", err)
 	}
-
-	chunk := comp.Bytecode()
-
-	// 3. Run in VM
-	machine := vm.NewVM(chunk)
+	machine := vm.NewVM(comp.Bytecode())
 	if err := machine.Run(); err != nil {
 		t.Fatalf("vm execution error: %v", err)
 	}
-
-	// 4. Verify Result on Stack
-	result, err := machine.Pop()
-	if err != nil {
-		t.Fatalf("failed to pop result: %v", err)
-	}
-
-	if result.Num != 30 {
-		t.Errorf("expected result 30, got %f", result.Num)
+	result, exists := userGlobal(machine, 0)
+	if !exists || result.Num != 30 {
+		t.Errorf("expected result 30, got %v", result)
 	}
 }
 
@@ -85,35 +71,24 @@ func TestCompilerVariableAssignment(t *testing.T) {
 }
 
 func TestCompilerComplexExpressions(t *testing.T) {
-	input := `(10 + 20) * 2`
+	input := `Var result As Numeric = (10 + 20) * 2`
 
-	l := parser.NewLexer(input)
-	p := parser.NewParser(l)
+	p := parser.NewParser(parser.NewLexer(input))
 	program := p.ParseProgram()
-
 	if len(p.Errors()) > 0 {
 		t.Fatalf("parser errors: %v", p.Errors())
 	}
-
 	comp := compiler.New()
 	if err := comp.Compile(program); err != nil {
 		t.Fatalf("compiler error: %v", err)
 	}
-
-	chunk := comp.Bytecode()
-
-	machine := vm.NewVM(chunk)
+	machine := vm.NewVM(comp.Bytecode())
 	if err := machine.Run(); err != nil {
 		t.Fatalf("vm execution error: %v", err)
 	}
-
-	result, err := machine.Pop()
-	if err != nil {
-		t.Fatalf("failed to pop result: %v", err)
-	}
-
-	if result.Num != 60 {
-		t.Errorf("expected result 60, got %f", result.Num)
+	result, exists := userGlobal(machine, 0)
+	if !exists || result.Num != 60 {
+		t.Errorf("expected result 60, got %v", result)
 	}
 }
 

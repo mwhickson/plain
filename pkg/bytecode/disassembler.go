@@ -86,6 +86,20 @@ func DisassembleInstruction(c *Chunk, offset int) int {
 		fmt.Printf("%-16s const=%d frees=%d\n", op, constIdx, numFree)
 		return offset + 3
 
+	case OpIterInit:
+		fmt.Printf("%s\n", op)
+		return offset + 1
+
+	case OpIterNext:
+		operands, ok := disassemblerOperands(c, offset+1, 2)
+		if !ok {
+			fmt.Printf("%-16s truncated\n", op)
+			return len(c.Code)
+		}
+		target := int(operands[0]) | int(operands[1])<<8
+		fmt.Printf("%-16s %4d\n", op, target)
+		return offset + 3
+
 	case OpNop, OpPushNone, OpPushTrue, OpPushFalse, OpPop,
 		OpAdd, OpAnd, OpOr, OpSub, OpMul, OpDiv, OpMod, OpNegate,
 		OpEq, OpNeq, OpLt, OpLte, OpGt, OpGte, OpIndex,

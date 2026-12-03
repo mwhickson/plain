@@ -375,7 +375,7 @@ func TestEnvironmentSetEnvDiagnostic(t *testing.T) {
 func TestStandardModuleRegistryOrder(t *testing.T) {
 	want := []string{
 		"System", "Console", "List", "String", "Struct", "Math",
-		"Random", "File", "Time", "Decimal", "Environment",
+		"Random", "File", "Time", "Decimal", "Environment", "Map",
 	}
 	modules := StandardModules()
 	if len(modules) != len(want) {
@@ -416,5 +416,55 @@ func TestListContainsUsesScalarEqualityForBooleans(t *testing.T) {
 	malformed := value.Value{Type: value.ValList, Obj: []value.Value{{Type: value.ValBoolean, Bool: true, Num: 0}}}
 	if got := callModule(t, module, "Contains", malformed, value.Value{Type: value.ValBoolean, Bool: false, Num: 0}); got.Bool {
 		t.Fatal("List.Contains() ignored the Boolean field when comparing booleans")
+	}
+}
+
+
+func TestListQueryAndSort(t *testing.T) {
+	module := GetListModule()
+	list := value.Value{Type: value.ValList, Obj: []value.Value{value.NewNumeric(3), value.NewNumeric(1), value.NewNumeric(2)}}
+	sorted := callModule(t, module, "Sort", list)
+	got := sorted.Obj.([]value.Value)
+	if got[0].Num != 1 || got[1].Num != 2 || got[2].Num != 3 {
+		t.Fatalf("List.Sort() = %v", sorted)
+	}
+	desc := callModule(t, module, "SortDesc", list)
+	gotd := desc.Obj.([]value.Value)
+	if gotd[0].Num != 3 || gotd[2].Num != 1 {
+		t.Fatalf("List.SortDesc() = %v", desc)
+	}
+	taken := callModule(t, module, "Take", list, value.NewNumeric(2))
+	if len(taken.Obj.([]value.Value)) != 2 {
+		t.Fatalf("List.Take() len=%d", len(taken.Obj.([]value.Value)))
+	}
+}
+
+func TestListSortBy(t *testing.T) {
+	module := GetListModule()
+	mk := func(name string, count float64) value.Value {
+		return value.Value{Type: value.ValStruct, Obj: map[string]value.Value{"Name": value.NewString(name), "Count": value.NewNumeric(count)}}
+	}
+	list := value.Value{Type: value.ValList, Obj: []value.Value{mk("b", 2), mk("a", 5), mk("c", 1)}}
+	sorted := callModule(t, module, "SortBy", list, value.NewString("Count"), value.NewString("Desc"))
+	got := sorted.Obj.([]value.Value)
+	if got[0].Obj.(map[string]value.Value)["Name"].Str != "a" {
+		t.Fatalf("List.SortBy() first=%v", got[0])
+	}
+}
+
+func TestStringNumericParsing(t *testing.T) {
+	module := GetStringModule()
+	ok := callModule(t, module, "TryToNumeric", value.NewString(" 42 "))
+	obj := ok.Obj.(map[string]value.Value)
+	if !obj["Ok"].Bool || obj["Value"].Num != 42 {
+		t.Fatalf("TryToNumeric = %v", ok)
+	}
+	bad := callModule(t, module, "TryToNumeric", value.NewString("abc"))
+	obj = bad.Obj.(map[string]value.Value)
+	if obj["Ok"].Bool {
+		t.Fatalf("TryToNumeric should fail: %v", bad)
+	}
+	if got := callModule(t, module, "IsNumeric", value.NewString("3.5")); !got.Bool {
+		t.Fatal("IsNumeric should be true")
 	}
 }

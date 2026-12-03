@@ -89,6 +89,22 @@ Standard library modules are exposed as global `Struct` namespaces pre-registere
   * `GetScriptDir()` — Return the active script's directory, or the working directory if no script path is set.
   * `NewLine()` — Return the platform newline sequence.
 
+### Map *(Implemented — Global Slot 11)*
+
+* **Purpose**: Immutable key-value collections for counting, grouping, and lookup.
+* **Implemented Functions**:
+  * `Empty()` — Return an empty Map.
+  * `Entries(map)` — Return a List of Structs with `Key` and `Value` fields in insertion order.
+  * `Get(map, key)` — Return the value, or `None` when missing.
+  * `GetOr(map, key, defaultValue)` — Return the value, or `defaultValue` when missing.
+  * `Has(map, key)` — Return whether the key exists.
+  * `Keys(map)` / `Values(map)` — Return insertion-order Lists.
+  * `Len(map)` — Return the number of entries.
+  * `Remove(map, key)` — Return a copy without the key.
+  * `Set(map, key, value)` — Return a copy with `key` set to `value`.
+* **Keys**: Supported key types are `String`, `Numeric`, and `Boolean`. Composite keys are rejected.
+* **Immutability**: `Set` and `Remove` return new Maps and leave inputs unchanged.
+
 ### File *(Implemented — Global Slot 7)*
 
 * **Purpose**: Synchronous whole-file text and byte input/output.
@@ -139,18 +155,24 @@ Standard library modules are exposed as global `Struct` namespaces pre-registere
 
 ### List *(Implemented — Global Slot 2)*
 
-* **Purpose**: Basic collection operations for PLAIN lists.
+* **Purpose**: Collection operations for PLAIN lists.
 * **Implemented Functions**:
+  * `Append(list, value)` — Return a copy with `value` appended.
+  * `Clone(list)` — Return a deep value copy of the list.
   * `Contains(list, value)`
   * `Delete(list, index)` — Return a copy with the 1-based item removed.
+  * `First(list [, default])` — Return the first element, or `default`/`None` when empty.
+  * `Last(list [, default])` — Return the last element, or `default`/`None` when empty.
   * `Len(list)`
-  * `Append(list, value)` — Return a copy with `value` appended.
   * `Reverse(list)`
+  * `Skip(list, n)` — Return a copy after skipping the first `n` elements.
+  * `Slice(list, start [, length])` — Return a 1-based slice copy.
+  * `Sort(list)` / `SortDesc(list)` — Return a sorted copy for comparable scalar elements.
+  * `SortBy(list, fieldName [, direction])` — Return a copy sorted by Struct field; `direction` is `"Asc"` or `"Desc"`.
+  * `Take(list, n)` — Return a copy containing the first `n` elements.
   * `Update(list, index, value)` — Return a copy with the 1-based item replaced.
 * **Indexing**: List elements use 1-based indices, from `1` through `List.Len(list)`.
-* **Immutability**: `Append`, `Delete`, `Reverse`, and `Update` return new lists and
-  leave the input list unchanged. `Delete` and `Update` require a valid 1-based
-  whole-number index.
+* **Immutability**: List functions return new lists/values and leave inputs unchanged. `Delete` and `Update` require a valid 1-based whole-number index.
 
 ### Locale *(Candidate / Future)*
 
@@ -220,16 +242,19 @@ Standard library modules are exposed as global `Struct` namespaces pre-registere
 * **Purpose**: Basic Unicode-aware text manipulation.
 * **Implemented Functions**:
   * `Chr(code)` — Return the one-code-point string for a Unicode code point.
+  * `FromNumeric(number)` — Convert a number to its decimal string representation.
+  * `IsNumeric(str)` — Return `True` when the trimmed string is a valid finite Numeric.
   * `Join(list, delimiter)` — Join string representations of list elements.
   * `Left(str, count)`, `Right(str, count)` — Return up to `count` Unicode code points from either end.
   * `Len(str)` — Count Unicode code points.
   * `Lower(str)`, `Upper(str)`
   * `Mid(str, start [, length])` — Extract from a 1-based start position.
+  * `ParseNumeric(str)` — Parse a trimmed string as Numeric, or raise a runtime error if invalid.
   * `Replace(str, target, replacement)` — Replace all occurrences.
   * `Split(str, delimiter)` — Split into a list of strings.
   * `Trim(str)` — Remove leading and trailing whitespace.
-  * `ToNumeric(str)` — Parse a string as a number; return `0` if it is not numeric.
-  * `FromNumeric(number)` — Convert a number to its decimal string representation.
+  * `ToNumeric(str)` — Parse a string as a number; return `0` if it is not numeric. Kept for compatibility; prefer `TryToNumeric`/`ParseNumeric` for explicit validation.
+  * `TryToNumeric(str)` — Return a Struct `{Ok As Boolean, Value As Numeric}` without treating invalid input as `0`.
 
 ### Struct *(Implemented — Global Slot 4)*
 

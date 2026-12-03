@@ -22,5 +22,6 @@ func StandardModules() []StandardModule {
 		{Name: "Time", Value: GetTimeModule()},
 		{Name: "Decimal", Value: GetDecimalModule()},
 		{Name: "Environment", Value: GetEnvironmentModule()},
+		{Name: "Map", Value: GetMapModule()},
 	}
 }

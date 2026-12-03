@@ -2,6 +2,7 @@ package value
 
 import (
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -11,7 +12,9 @@ const (
 	ValBuiltin
 	ValClosure
 	ValFunction
+	ValIterator
 	ValList
+	ValMap
 	ValNumeric
 	ValString
 	ValStruct
@@ -29,6 +32,27 @@ type FunctionObject struct {
 	InstructionStartIndex int
 	ParamCount            int
 	LocalVarCount         int
+	ReturnType            string
+}
+
+type MapEntry struct {
+	Key   Value
+	Value Value
+}
+
+type MapObject struct {
+	Entries []MapEntry
+	Index   map[string]int
+}
+
+func NewMap() Value {
+	return Value{Type: ValMap, Obj: &MapObject{Entries: []MapEntry{}, Index: map[string]int{}}}
+}
+
+type IteratorObject struct {
+	List  []Value
+	Map   *MapObject
+	Index int
 }
 
 // Value represents a dynamic scalar or composite object in the PLAIN VM.
@@ -82,10 +106,85 @@ func ScalarEqual(a, b Value) bool {
 	return a.Type == b.Type && a.Num == b.Num && a.Str == b.Str && a.Bool == b.Bool
 }
 
+// Clone returns a deep copy of composite runtime values. Scalars, functions,
+// closures, and builtins are returned as-is because they are immutable or
+// identity-carrying runtime objects.
+func Clone(v Value) Value {
+	switch v.Type {
+	case ValList:
+		list, ok := v.Obj.([]Value)
+		if !ok {
+			v.Obj = []Value{}
+			return v
+		}
+		cloned := make([]Value, len(list))
+		for i, item := range list {
+			cloned[i] = Clone(item)
+		}
+		v.Obj = cloned
+		return v
+	case ValMap:
+		m, ok := v.Obj.(*MapObject)
+		if !ok || m == nil {
+			v.Obj = &MapObject{Entries: []MapEntry{}, Index: map[string]int{}}
+			return v
+		}
+		cloned := &MapObject{Entries: make([]MapEntry, len(m.Entries)), Index: make(map[string]int, len(m.Entries))}
+		for i, entry := range m.Entries {
+			key := Clone(entry.Key)
+			cloned.Entries[i] = MapEntry{Key: key, Value: Clone(entry.Value)}
+			if mk, err := MapKey(key); err == nil {
+				cloned.Index[mk] = i
+			}
+		}
+		v.Obj = cloned
+		return v
+	case ValStruct:
+		fields, ok := v.Obj.(map[string]Value)
+		if !ok {
+			v.Obj = map[string]Value{}
+			return v
+		}
+		cloned := make(map[string]Value, len(fields))
+		for name, field := range fields {
+			cloned[name] = Clone(field)
+		}
+		v.Obj = cloned
+		return v
+	default:
+		return v
+	}
+}
+
+// MapKey returns a stable string representation for supported map key types.
+func MapKey(v Value) (string, error) {
+	switch v.Type {
+	case ValBoolean:
+		if v.Bool {
+			return "b:true", nil
+		}
+		return "b:false", nil
+	case ValNumeric:
+		return fmt.Sprintf("n:%x", mathFloat64bits(v.Num)), nil
+	case ValString:
+		return "s:" + v.Str, nil
+	default:
+		return "", fmt.Errorf("Map keys must be String, Numeric, or Boolean, got %s", v.Type)
+	}
+}
+
+func mathFloat64bits(f float64) uint64 {
+	return math.Float64bits(f)
+}
+
 func (v Value) MatchesTypeName(typeName string) bool {
 	switch typeName {
 	case "Boolean":
 		return v.Type == ValBoolean
+	case "List":
+		return v.Type == ValList
+	case "Map":
+		return v.Type == ValMap
 	case "None":
 		return v.Type == ValNone
 	case "Numeric":
@@ -93,7 +192,7 @@ func (v Value) MatchesTypeName(typeName string) bool {
 	case "String":
 		return v.Type == ValString
 	default:
-		return true // Custom structs/lists or untyped can pass for now
+		return true // Custom structs or untyped can pass for now
 	}
 }
 
@@ -121,6 +220,8 @@ func (v Value) String() string {
 			return "<fn?>"
 		}
 		return fmt.Sprintf("<fn %s>", fn.Name)
+	case ValIterator:
+		return "<iterator>"
 	case ValList:
 		list, ok := v.Obj.([]Value)
 		if !ok {
@@ -131,6 +232,16 @@ func (v Value) String() string {
 			elements = append(elements, el.String())
 		}
 		return "[" + strings.Join(elements, ", ") + "]"
+	case ValMap:
+		m, ok := v.Obj.(*MapObject)
+		if !ok || m == nil {
+			return "Map{}"
+		}
+		pairs := make([]string, 0, len(m.Entries))
+		for _, entry := range m.Entries {
+			pairs = append(pairs, entry.Key.String()+": "+entry.Value.String())
+		}
+		return "Map{" + strings.Join(pairs, ", ") + "}"
 	case ValNumeric:
 		return fmt.Sprintf("%g", v.Num)
 	case ValString:
@@ -162,8 +273,12 @@ func (vt ValueType) String() string {
 		return "Closure"
 	case ValFunction:
 		return "Function"
+	case ValIterator:
+		return "Iterator"
 	case ValList:
 		return "List"
+	case ValMap:
+		return "Map"
 	case ValNumeric:
 		return "Numeric"
 	case ValString:

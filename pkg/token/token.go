@@ -13,6 +13,7 @@ const (
 	CASE     = "CASE"
 	COMMA    = ","
 	CONST    = "CONST"
+	CONTINUE = "CONTINUE"
 	ELSE     = "ELSE"
 	ELSEIF   = "ELSEIF"
 	END      = "END"
@@ -26,6 +27,7 @@ const (
 	IDENT    = "IDENT"
 	IF       = "IF"
 	ILLEGAL  = "ILLEGAL"
+	IN       = "IN"
 	LBRACKET = "["
 	LPAREN   = "("
 	LT       = "<"
@@ -59,6 +61,7 @@ var keywords = map[string]TokenType{
 	"break":    BREAK,
 	"case":     CASE,
 	"const":    CONST,
+	"continue": CONTINUE,
 	"else":     ELSE,
 	"elseif":   ELSEIF,
 	"end":      END,
@@ -66,6 +69,7 @@ var keywords = map[string]TokenType{
 	"for":      FOR,
 	"function": FUNCTION,
 	"if":       IF,
+	"in":       IN,
 	"none":     NONE,
 	"numeric":  NUMERIC,
 	"or":       OR,

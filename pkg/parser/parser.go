@@ -236,13 +236,19 @@ func (p *Parser) parseExpressionList(end token.TokenType, allowTrailingComma boo
 	return list
 }
 
-func (p *Parser) parseForStatement() *ast.ForStatement {
-	stmt := &ast.ForStatement{Token: p.curToken}
+func (p *Parser) parseForStatement() ast.Statement {
+	forToken := p.curToken
 
 	if !p.expectPeek(token.IDENT) {
 		return nil
 	}
-	stmt.VarName = &ast.Identifier{Token: p.curToken, Value: p.curToken.Literal}
+	firstIdent := &ast.Identifier{Token: p.curToken, Value: p.curToken.Literal}
+
+	if p.peekTokenIs(token.IN) || p.peekTokenIs(token.COMMA) {
+		return p.parseForEachStatement(forToken, firstIdent)
+	}
+
+	stmt := &ast.ForStatement{Token: forToken, VarName: firstIdent}
 
 	if !p.expectPeek(token.AS) {
 		return nil
@@ -286,6 +292,38 @@ func (p *Parser) parseForStatement() *ast.ForStatement {
 		return nil
 	}
 
+	return stmt
+}
+
+func (p *Parser) parseForEachStatement(forToken token.Token, firstIdent *ast.Identifier) *ast.ForEachStatement {
+	stmt := &ast.ForEachStatement{Token: forToken}
+
+	if p.peekTokenIs(token.COMMA) {
+		p.nextToken() // move to comma
+		if !p.expectPeek(token.IDENT) {
+			return nil
+		}
+		stmt.KeyName = firstIdent
+		stmt.ValueName = &ast.Identifier{Token: p.curToken, Value: p.curToken.Literal}
+	} else {
+		stmt.ValueName = firstIdent
+	}
+
+	if !p.expectPeek(token.IN) {
+		return nil
+	}
+
+	p.nextToken()
+	stmt.Iterable = p.parseExpression(LOWEST)
+
+	stmt.Body = p.parseLoopBlockStatement()
+	if p.curToken.Type != token.END {
+		p.peekError(token.END)
+		return nil
+	}
+	if !p.expectPeek(token.FOR) {
+		return nil
+	}
 	return stmt
 }
 
@@ -358,10 +396,11 @@ func (p *Parser) parseFunctionStatement() *ast.FunctionStatement {
 
 	stmt.Parameters = p.parseFunctionParameters()
 
-	// Optional Return Type: As TypeName (consume if present so it doesn't disrupt body parsing)
+	// Optional Return Type: As TypeName
 	if p.peekTokenIs(token.AS) {
 		p.nextToken() // move to AS
-		p.nextToken() // move past AS to the type name
+		p.nextToken() // move to the type name
+		stmt.ReturnType = p.curToken.Literal
 	}
 
 	// Parse function body statements until End Function
@@ -673,6 +712,8 @@ func (p *Parser) parseStatement() ast.Statement {
 		return p.parseWhileStatement()
 	case token.BREAK:
 		return &ast.BreakStatement{Token: p.curToken}
+	case token.CONTINUE:
+		return &ast.ContinueStatement{Token: p.curToken}
 	case token.FUNCTION:
 		return p.parseFunctionStatement()
 	case token.RETURN:

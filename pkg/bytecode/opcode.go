@@ -40,6 +40,8 @@ const (
 	OpSub
 	OpAnd
 	OpOr
+	OpIterInit
+	OpIterNext
 
 	// System / Execution
 	OpHalt Opcode = 0xFF
@@ -86,6 +88,10 @@ func (o Opcode) String() string {
 		return "OP_LOAD_LOCAL"
 	case OpLoadVar:
 		return "OP_LOAD_VAR"
+	case OpIterInit:
+		return "OP_ITER_INIT"
+	case OpIterNext:
+		return "OP_ITER_NEXT"
 	case OpLt:
 		return "OP_LT"
 	case OpLte:

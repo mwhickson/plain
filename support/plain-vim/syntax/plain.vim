@@ -21,7 +21,7 @@ syntax match plainNumber "\b\d\+\(\.\d\+\)\?\b"
 syntax keyword plainConstant True False None
 
 " Keywords & Control Flow
-syntax keyword plainStatement If Then Else ElseIf Select Case For To Step While Return End Break
+syntax keyword plainStatement If Then Else ElseIf Select Case For In To Step While Return End Break Continue
 syntax keyword plainLogicalOperator And Or
 syntax keyword plainDeclaration Var Const Function Struct As
 
@@ -29,7 +29,7 @@ syntax keyword plainDeclaration Var Const Function Struct As
 syntax keyword plainType Numeric String Boolean List Struct Function
 
 " Standard Library Modules
-syntax match plainModule "\<\(Console\|System\|List\|String\|Struct\|Math\|Random\|File\|Time\|Decimal\|Environment\)\>\ze\s*\."
+syntax match plainModule "\<\(Console\|System\|List\|String\|Struct\|Math\|Random\|File\|Time\|Decimal\|Environment\|Map\)\>\ze\s*\."
 
 " Operators and delimiters
 syntax match plainOperator "==\|!=\|<=\|>=\|[=<>+*/-]"

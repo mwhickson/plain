@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"plain/pkg/value"
+	"sort"
 )
 
 func GetListModule() value.Value {
@@ -14,6 +15,15 @@ func GetListModule() value.Value {
 		"Delete":   value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listDelete)},
 		"Reverse":  value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listReverse)},
 		"Update":   value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listUpdate)},
+		"Clone":    value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listClone)},
+		"Take":     value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listTake)},
+		"Skip":     value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listSkip)},
+		"Slice":    value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listSlice)},
+		"First":    value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listFirst)},
+		"Last":     value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listLast)},
+		"Sort":     value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listSort)},
+		"SortDesc": value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listSortDesc)},
+		"SortBy":   value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listSortBy)},
 	}
 	return value.Value{
 		Type: value.ValStruct,
@@ -110,4 +120,240 @@ func listIndex(list []value.Value, indexValue value.Value, function string) (int
 		return 0, fmt.Errorf("%s index %v out of bounds (length %d)", function, indexValue.Num, len(list))
 	}
 	return int(indexValue.Num) - 1, nil
+}
+
+func cloneListValues(list []value.Value) []value.Value {
+	out := make([]value.Value, len(list))
+	for i, item := range list {
+		out[i] = value.Clone(item)
+	}
+	return out
+}
+
+func listClone(args []value.Value) (value.Value, error) {
+	if len(args) != 1 || args[0].Type != value.ValList {
+		return value.NewNone(), fmt.Errorf("List.Clone() requires 1 List argument")
+	}
+	return value.Value{Type: value.ValList, Obj: cloneListValues(args[0].Obj.([]value.Value))}, nil
+}
+
+func listTake(args []value.Value) (value.Value, error) {
+	if len(args) != 2 || args[0].Type != value.ValList || args[1].Type != value.ValNumeric {
+		return value.NewNone(), fmt.Errorf("List.Take() requires (List, Numeric)")
+	}
+	n := int(args[1].Num)
+	list := args[0].Obj.([]value.Value)
+	if n < 0 {
+		n = 0
+	}
+	if n > len(list) {
+		n = len(list)
+	}
+	return value.Value{Type: value.ValList, Obj: cloneListValues(list[:n])}, nil
+}
+
+func listSkip(args []value.Value) (value.Value, error) {
+	if len(args) != 2 || args[0].Type != value.ValList || args[1].Type != value.ValNumeric {
+		return value.NewNone(), fmt.Errorf("List.Skip() requires (List, Numeric)")
+	}
+	n := int(args[1].Num)
+	list := args[0].Obj.([]value.Value)
+	if n < 0 {
+		n = 0
+	}
+	if n > len(list) {
+		n = len(list)
+	}
+	return value.Value{Type: value.ValList, Obj: cloneListValues(list[n:])}, nil
+}
+
+func listSlice(args []value.Value) (value.Value, error) {
+	if (len(args) != 2 && len(args) != 3) || args[0].Type != value.ValList || args[1].Type != value.ValNumeric || (len(args) == 3 && args[2].Type != value.ValNumeric) {
+		return value.NewNone(), fmt.Errorf("List.Slice() requires (List, Numeric start, optional Numeric length)")
+	}
+	list := args[0].Obj.([]value.Value)
+	start := int(args[1].Num) - 1
+	if start < 0 {
+		start = 0
+	}
+	if start > len(list) {
+		start = len(list)
+	}
+	end := len(list)
+	if len(args) == 3 {
+		length := int(args[2].Num)
+		if length < 0 {
+			length = 0
+		}
+		end = start + length
+		if end > len(list) {
+			end = len(list)
+		}
+	}
+	return value.Value{Type: value.ValList, Obj: cloneListValues(list[start:end])}, nil
+}
+
+func listFirst(args []value.Value) (value.Value, error) {
+	if len(args) < 1 || len(args) > 2 || args[0].Type != value.ValList {
+		return value.NewNone(), fmt.Errorf("List.First() requires (List, optional default)")
+	}
+	list := args[0].Obj.([]value.Value)
+	if len(list) == 0 {
+		if len(args) == 2 {
+			return value.Clone(args[1]), nil
+		}
+		return value.NewNone(), nil
+	}
+	return value.Clone(list[0]), nil
+}
+
+func listLast(args []value.Value) (value.Value, error) {
+	if len(args) < 1 || len(args) > 2 || args[0].Type != value.ValList {
+		return value.NewNone(), fmt.Errorf("List.Last() requires (List, optional default)")
+	}
+	list := args[0].Obj.([]value.Value)
+	if len(list) == 0 {
+		if len(args) == 2 {
+			return value.Clone(args[1]), nil
+		}
+		return value.NewNone(), nil
+	}
+	return value.Clone(list[len(list)-1]), nil
+}
+
+func compareValues(a, b value.Value) (int, error) {
+	if a.Type != b.Type {
+		return 0, fmt.Errorf("cannot compare %s and %s", a.Type, b.Type)
+	}
+	switch a.Type {
+	case value.ValNumeric:
+		if a.Num < b.Num {
+			return -1, nil
+		}
+		if a.Num > b.Num {
+			return 1, nil
+		}
+		return 0, nil
+	case value.ValString:
+		if a.Str < b.Str {
+			return -1, nil
+		}
+		if a.Str > b.Str {
+			return 1, nil
+		}
+		return 0, nil
+	case value.ValBoolean:
+		ai, bi := 0, 0
+		if a.Bool {
+			ai = 1
+		}
+		if b.Bool {
+			bi = 1
+		}
+		if ai < bi {
+			return -1, nil
+		}
+		if ai > bi {
+			return 1, nil
+		}
+		return 0, nil
+	default:
+		return 0, fmt.Errorf("cannot sort values of type %s", a.Type)
+	}
+}
+
+func listSort(args []value.Value) (value.Value, error) {
+	if len(args) != 1 || args[0].Type != value.ValList {
+		return value.NewNone(), fmt.Errorf("List.Sort() requires 1 List argument")
+	}
+	list := cloneListValues(args[0].Obj.([]value.Value))
+	var sortErr error
+	sort.SliceStable(list, func(i, j int) bool {
+		if sortErr != nil {
+			return false
+		}
+		cmp, err := compareValues(list[i], list[j])
+		if err != nil {
+			sortErr = err
+			return false
+		}
+		return cmp < 0
+	})
+	if sortErr != nil {
+		return value.NewNone(), sortErr
+	}
+	return value.Value{Type: value.ValList, Obj: list}, nil
+}
+
+func listSortDesc(args []value.Value) (value.Value, error) {
+	if len(args) != 1 || args[0].Type != value.ValList {
+		return value.NewNone(), fmt.Errorf("List.SortDesc() requires 1 List argument")
+	}
+	list := cloneListValues(args[0].Obj.([]value.Value))
+	var sortErr error
+	sort.SliceStable(list, func(i, j int) bool {
+		if sortErr != nil {
+			return false
+		}
+		cmp, err := compareValues(list[i], list[j])
+		if err != nil {
+			sortErr = err
+			return false
+		}
+		return cmp > 0
+	})
+	if sortErr != nil {
+		return value.NewNone(), sortErr
+	}
+	return value.Value{Type: value.ValList, Obj: list}, nil
+}
+
+func listSortBy(args []value.Value) (value.Value, error) {
+	if len(args) < 2 || len(args) > 3 || args[0].Type != value.ValList || args[1].Type != value.ValString || (len(args) == 3 && args[2].Type != value.ValString) {
+		return value.NewNone(), fmt.Errorf("List.SortBy() requires (List, String field, optional String direction)")
+	}
+	field := args[1].Str
+	desc := false
+	if len(args) == 3 {
+		switch args[2].Str {
+		case "Asc", "asc":
+			desc = false
+		case "Desc", "desc":
+			desc = true
+		default:
+			return value.NewNone(), fmt.Errorf("List.SortBy() direction must be \"Asc\" or \"Desc\"")
+		}
+	}
+	list := cloneListValues(args[0].Obj.([]value.Value))
+	var sortErr error
+	sort.SliceStable(list, func(i, j int) bool {
+		if sortErr != nil {
+			return false
+		}
+		ai, okA := list[i].Obj.(map[string]value.Value)
+		bj, okB := list[j].Obj.(map[string]value.Value)
+		if !okA || !okB || list[i].Type != value.ValStruct || list[j].Type != value.ValStruct {
+			sortErr = fmt.Errorf("List.SortBy() requires a List of Struct values")
+			return false
+		}
+		av, okA := ai[field]
+		bv, okB := bj[field]
+		if !okA || !okB {
+			sortErr = fmt.Errorf("List.SortBy() field %q not found on Struct", field)
+			return false
+		}
+		cmp, err := compareValues(av, bv)
+		if err != nil {
+			sortErr = err
+			return false
+		}
+		if desc {
+			return cmp > 0
+		}
+		return cmp < 0
+	})
+	if sortErr != nil {
+		return value.NewNone(), sortErr
+	}
+	return value.Value{Type: value.ValList, Obj: list}, nil
 }

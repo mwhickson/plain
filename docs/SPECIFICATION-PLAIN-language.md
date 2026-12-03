@@ -26,16 +26,22 @@ PLAIN features a small, opinionated set of primitive and composite types:
 | `Boolean` | Truth value (`True` or `False`) | 1-bit boolean |
 | `None` | Represents the absence of a value | Unit / None singleton |
 | `List` | Dynamic, ordered sequence of elements with 1-based indexing | Dynamic array |
+| `Map` | Immutable key-value collection with insertion order | Ordered map |
 | `Struct` | Heterogeneous key-value record and data container | Map / Named record |
 | `Function` | First-class executable blocks, closures, and native builtins | Function / Closure pointer |
 
 ### 2.1 Mutability and Declarations
 Variables are explicitly bound using `Var` (mutable) or `Const` (immutable). Assigning
-to a `Const` binding is a compile-time error.
+to a `Const` binding is a compile-time error. Direct property assignment through a
+`Const` identifier is also rejected (e.g. `Const e ...; e.Count = 1` is an error).
 `Const` declarations require an initializer. A typed `Var` may omit its initializer;
-primitive variables receive their zero value, lists start empty, and declared `Struct`
-variables receive a fresh record whose fields have their type's default values. A field
-that would recursively contain its enclosing record defaults to `None`.
+primitive variables receive their zero value, lists start empty, maps start empty, and
+declared `Struct` variables receive a fresh record whose fields have their type's default
+values. A field that would recursively contain its enclosing record defaults to `None`.
+
+`Const` is a binding/intent guardrail. PLAIN also uses value-copy semantics for
+composite values passed across assignments, calls, returns, and container updates to
+avoid aliasing surprises.
 
 ```plain
 Const AppName As String = "PLAIN Desktop"
@@ -107,7 +113,7 @@ Conditions support `And` and `Or` (`And` binds more tightly than `Or`). A single
 continues to work. Outside conditions, `=` remains the assignment operator.
 
 #### For Loops (Unified)
-PLAIN features a single `For` construct covering both numeric ranges and list iterations:
+PLAIN features a single `For` construct covering numeric ranges and collection iteration:
 
 ```plain
 ' Range Loop
@@ -115,10 +121,21 @@ For i As Numeric = 1 To 10 Step 1
     Console.Print(i)
 End For
 
-' Iteration Loop
+' List Iteration (value, or index and value)
 Var items As List = ["Apple", "Banana", "Cherry"]
 For item In items
     Console.Print(item)
+End For
+For i, item In items
+    Console.Print(i)    ' 1-based index
+    Console.Print(item)
+End For
+
+' Map Iteration (key and value)
+Var counts As Map = Map.Empty()
+counts = Map.Set(counts, "a", 1)
+For key, value In counts
+    Console.Print(key)
 End For
 ```
 
@@ -136,8 +153,9 @@ While count < 10
 End While
 ```
 
-`Break` immediately exits the innermost active `For` or `While` loop. Using
-`Break` outside a loop is a compile-time error.
+`Break` immediately exits the innermost active `For` or `While` loop. `Continue`
+skips to the next iteration of the innermost active `For` or `While` loop. Using
+`Break` or `Continue` outside a loop is a compile-time error.
 
 #### Select Case Statements
 Multi-branch condition matching uses structured `Select Case` blocks:
@@ -170,6 +188,7 @@ Statement        = VarDecl
                  | ForStmt
                  | WhileStmt
                  | BreakStmt
+                 | ContinueStmt
                  | SelectStmt
                  | ReturnStmt
                  | ExpressionStmt ;
@@ -195,9 +214,10 @@ IfStmt           = "If" Expression "Then" { Statement }
 
 ForStmt          = "For" ( RangeLoop | IterLoop ) { Statement } "End" "For" ;
 RangeLoop        = Identifier "As" TypeName "=" Expression "To" Expression [ "Step" Expression ] ;
-IterLoop         = Identifier "In" Expression ;
+IterLoop         = Identifier [ "," Identifier ] "In" Expression ;
 WhileStmt        = "While" Expression { Statement } "End" "While" ;
 BreakStmt        = "Break" ;
+ContinueStmt     = "Continue" ;
 
 SelectStmt       = "Select" "Case" Expression 
                    { CaseClause } 

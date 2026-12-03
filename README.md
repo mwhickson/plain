@@ -23,9 +23,10 @@ PLAIN, and its associated tooling, is intended to fill software development nich
 - **Data Structures:** Heterogeneous lists (`[1, 2, 3]`) with 1-based indexing, and user-defined `Struct` types with dot-notation property access and assignment.
 - **Receiver Functions:** Methods bound to struct types (e.g., `Function (v As Vector2D) Scale(...)`).
 - **Standard Library (`pkg/modules`):**
-  - `System`: Built-in system functions (`System.SetErrorHandler`, `System.Exit`).
-  - `Console`: Built-in terminal I/O functions (`Console.Print`, `Console.PrintLine`, `Console.Input`, `Console.Cls`).
-  - `List`: List utilities (`List.Len`, `List.Contains`, `List.Append`, `List.Reverse`).
+  - `System`: Runtime error handling and process exit (`System.SetErrorHandler`, `System.Exit`).
+  - `Console`: Terminal I/O (`Console.Print`, `Console.PrintLine`, `Console.Input`, `Console.Cls`).
+  - `List`: Immutable list utilities (`Len`, `Append`, `Contains`, `Take/Skip/Slice`, `Sort/SortBy`, etc.).
+  - `Map`: Immutable key-value maps for counting/grouping (`Map.Empty/Set/Get/GetOr/Entries/...`).
   - `String`, `Struct`, `Math`, `Random`, `File`, `Time`, `Decimal`, and `Environment`: Built-in text, record, numeric, random, file, time, and environment utilities.
   - See the [standard library reference](docs/SPECIFICATION-PLAIN-libraries.md) for available functions and behavior.
 - **Bytecode Disassembler:** Built-in instruction disassembly for inspecting compiled chunks.

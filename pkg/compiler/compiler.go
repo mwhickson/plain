@@ -19,10 +19,13 @@ type Compiler struct {
 	localVarCount  byte
 	inFunction     bool
 	loopContexts   []loopContext
+	returnTypes    []string
 }
 
 type loopContext struct {
-	breakJumps []int
+	breakJumps    []int
+	continueJumps []int
+	iteratorPop   bool
 }
 
 func New() *Compiler {
@@ -139,6 +142,96 @@ func (c *Compiler) compileNode(node ast.Node) error {
 		if err := c.Compile(n.Expression); err != nil {
 			return err
 		}
+		c.chunk.WriteOpcode(bytecode.OpPop)
+
+	case *ast.ForEachStatement:
+		oldSymbolTable := c.symbolTable
+		c.symbolTable = NewEnclosedSymbolTable(oldSymbolTable)
+
+		if err := c.Compile(n.Iterable); err != nil {
+			c.symbolTable = oldSymbolTable
+			return err
+		}
+		c.chunk.WriteOpcode(bytecode.OpIterInit)
+
+		keyIndex := byte(255)
+		if n.KeyName != nil {
+			if !c.inFunction {
+				ksym, exists := c.symbolTable.Resolve(n.KeyName.Value)
+				if !exists {
+					ksym = Symbol{Name: n.KeyName.Value, Scope: GlobalScope, Index: c.globalVarCount}
+					c.symbolTable.Store[n.KeyName.Value] = ksym
+					c.globalVarCount++
+				}
+				keyIndex = ksym.Index
+				c.variableTypes[n.KeyName.Value] = ""
+			} else {
+				ksym := c.symbolTable.Define(n.KeyName.Value, c.localVarCount)
+				c.localVarCount++
+				keyIndex = ksym.Index
+				c.variableTypes[n.KeyName.Value] = ""
+			}
+		}
+
+		var valSymbol Symbol
+		if !c.inFunction {
+			sym, exists := c.symbolTable.Resolve(n.ValueName.Value)
+			if !exists {
+				sym = Symbol{Name: n.ValueName.Value, Scope: GlobalScope, Index: c.globalVarCount}
+				c.symbolTable.Store[n.ValueName.Value] = sym
+				c.globalVarCount++
+			}
+			valSymbol = sym
+			c.variableTypes[n.ValueName.Value] = ""
+		} else {
+			valSymbol = c.symbolTable.Define(n.ValueName.Value, c.localVarCount)
+			c.localVarCount++
+			c.variableTypes[n.ValueName.Value] = ""
+		}
+
+		loopStart := len(c.chunk.Code)
+		iterJumpPos := c.emit(bytecode.OpIterNext, 9999)
+
+		// OpIterNext pushed key, val (val on top) when not done
+		if !c.inFunction {
+			c.chunk.WriteOpcode(bytecode.OpStoreVar)
+		} else {
+			c.chunk.WriteOpcode(bytecode.OpStoreLocal)
+		}
+		c.chunk.WriteByte(valSymbol.Index)
+		if n.KeyName != nil {
+			if !c.inFunction {
+				c.chunk.WriteOpcode(bytecode.OpStoreVar)
+			} else {
+				c.chunk.WriteOpcode(bytecode.OpStoreLocal)
+			}
+			c.chunk.WriteByte(keyIndex)
+		} else {
+			c.chunk.WriteOpcode(bytecode.OpPop)
+		}
+
+		contextIndex := len(c.loopContexts)
+		c.loopContexts = append(c.loopContexts, loopContext{iteratorPop: true})
+		for _, stmt := range n.Body {
+			if err := c.Compile(stmt); err != nil {
+				c.loopContexts = c.loopContexts[:contextIndex]
+				c.symbolTable = oldSymbolTable
+				return err
+			}
+		}
+		continueTarget := len(c.chunk.Code)
+		for _, jumpPos := range c.loopContexts[contextIndex].continueJumps {
+			c.changeOperand(jumpPos, continueTarget)
+		}
+		c.emit(bytecode.OpJump, loopStart)
+		endLoop := len(c.chunk.Code)
+		c.changeOperand(iterJumpPos, endLoop)
+		for _, jumpPos := range c.loopContexts[contextIndex].breakJumps {
+			c.changeOperand(jumpPos, endLoop)
+		}
+		c.loopContexts = c.loopContexts[:contextIndex]
+		c.chunk.WriteOpcode(bytecode.OpPop) // pop iterator
+		c.symbolTable = oldSymbolTable
 
 	case *ast.ForStatement:
 		// 1. Enter loop block scope (prevents loop iterator leakage)
@@ -243,14 +336,18 @@ func (c *Compiler) compileNode(node ast.Node) error {
 		// Emit JumpIfFalse to exit the loop
 		exitJumpPos := c.emit(bytecode.OpJumpIfFalse, 9999)
 
-		// 5. Compile the loop body and collect jumps emitted by Break statements.
-		breakJumps, err := c.compileLoopBody(n.Body)
+		// 5. Compile the loop body and collect jumps emitted by Break/Continue statements.
+		breakJumps, continueJumps, err := c.compileLoopBody(n.Body)
 		if err != nil {
 			c.symbolTable = c.symbolTable.Parent
 			return err
 		}
 
 		// 6. Increment loop variable: i = i + step
+		continueTarget := len(c.chunk.Code)
+		for _, jumpPos := range continueJumps {
+			c.changeOperand(jumpPos, continueTarget)
+		}
 		if !c.inFunction {
 			c.chunk.WriteOpcode(bytecode.OpLoadVar)
 		} else {
@@ -298,10 +395,14 @@ func (c *Compiler) compileNode(node ast.Node) error {
 		}
 		exitJumpPos := c.emit(bytecode.OpJumpIfFalse, 9999)
 
-		breakJumps, err := c.compileLoopBody(n.Body)
+		breakJumps, continueJumps, err := c.compileLoopBody(n.Body)
 		if err != nil {
 			c.symbolTable = oldSymbolTable
 			return err
+		}
+		continueTarget := len(c.chunk.Code)
+		for _, jumpPos := range continueJumps {
+			c.changeOperand(jumpPos, continueTarget)
 		}
 		c.emit(bytecode.OpJump, loopStartIndex)
 
@@ -316,9 +417,20 @@ func (c *Compiler) compileNode(node ast.Node) error {
 		if len(c.loopContexts) == 0 {
 			return fmt.Errorf("Break used outside a loop")
 		}
+		lastContext := len(c.loopContexts) - 1
+		if c.loopContexts[lastContext].iteratorPop {
+			c.chunk.WriteOpcode(bytecode.OpPop)
+		}
+		jumpPos := c.emit(bytecode.OpJump, 9999)
+		c.loopContexts[lastContext].breakJumps = append(c.loopContexts[lastContext].breakJumps, jumpPos)
+
+	case *ast.ContinueStatement:
+		if len(c.loopContexts) == 0 {
+			return fmt.Errorf("Continue used outside a loop")
+		}
 		jumpPos := c.emit(bytecode.OpJump, 9999)
 		lastContext := len(c.loopContexts) - 1
-		c.loopContexts[lastContext].breakJumps = append(c.loopContexts[lastContext].breakJumps, jumpPos)
+		c.loopContexts[lastContext].continueJumps = append(c.loopContexts[lastContext].continueJumps, jumpPos)
 
 	case *ast.FunctionStatement:
 		// 1. Pre-register function name in the current symbol table so it can reference itself recursively
@@ -352,6 +464,7 @@ func (c *Compiler) compileNode(node ast.Node) error {
 		c.localVarCount = 0 // Function frames start local indices at 0
 		oldLoopContexts := c.loopContexts
 		c.loopContexts = nil
+		c.returnTypes = append(c.returnTypes, n.ReturnType)
 
 		// Define receiver in the function's symbol table if present
 		if n.Receiver != nil {
@@ -394,6 +507,7 @@ func (c *Compiler) compileNode(node ast.Node) error {
 		c.inFunction = oldInFunction
 		c.localVarCount = oldLocalVarCount
 		c.loopContexts = oldLoopContexts
+		c.returnTypes = c.returnTypes[:len(c.returnTypes)-1]
 
 		// Patch skip jump & store function object...
 		endFuncIndex := len(c.chunk.Code)
@@ -409,6 +523,7 @@ func (c *Compiler) compileNode(node ast.Node) error {
 			InstructionStartIndex: funcStartIndex,
 			ParamCount:            len(n.Parameters),
 			LocalVarCount:         int(functionLocalVarCount),
+			ReturnType:            n.ReturnType,
 		}
 		constIdx, err := c.chunk.AddConstant(value.Value{Type: value.ValFunction, Obj: fnObj})
 		if err != nil {
@@ -719,11 +834,18 @@ func (c *Compiler) compileNode(node ast.Node) error {
 		if !c.inFunction {
 			return fmt.Errorf("Return statement outside of a function")
 		}
+		expectedReturnType := c.returnTypes[len(c.returnTypes)-1]
 		if n.ReturnValue != nil {
+			if exprType, err := c.inferExpressionType(n.ReturnValue); err == nil && exprType != "" && expectedReturnType != "" && exprType != expectedReturnType {
+				return fmt.Errorf("type mismatch for return: declared %s, got %s", expectedReturnType, exprType)
+			}
 			if err := c.Compile(n.ReturnValue); err != nil {
 				return err
 			}
 		} else {
+			if expectedReturnType != "" && expectedReturnType != "None" {
+				return fmt.Errorf("type mismatch for return: declared %s, got None", expectedReturnType)
+			}
 			// Return None by default
 			noneConstIdx, err := c.chunk.AddConstant(value.NewNone())
 			if err != nil {
@@ -834,26 +956,34 @@ func (c *Compiler) changeOperand(opPos int, operand int) {
 	c.chunk.Code[opPos+2] = byte((operand >> 8) & 0xff)
 }
 
-func (c *Compiler) compileLoopBody(body []ast.Statement) ([]int, error) {
+func (c *Compiler) compileLoopBody(body []ast.Statement) ([]int, []int, error) {
 	contextIndex := len(c.loopContexts)
 	c.loopContexts = append(c.loopContexts, loopContext{})
 	for _, stmt := range body {
 		if err := c.Compile(stmt); err != nil {
 			c.loopContexts = c.loopContexts[:contextIndex]
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	breakJumps := append([]int(nil), c.loopContexts[contextIndex].breakJumps...)
+	continueJumps := append([]int(nil), c.loopContexts[contextIndex].continueJumps...)
 	c.loopContexts = c.loopContexts[:contextIndex]
-	return breakJumps, nil
+	return breakJumps, continueJumps, nil
 }
 
-func (c *Compiler) emit(op bytecode.Opcode, operand int) int {
+func (c *Compiler) emit(op bytecode.Opcode, operands ...int) int {
 	pos := len(c.chunk.Code)
 	c.chunk.WriteOpcode(op)
-	// Write 16-bit operand (low byte, high byte)
-	c.chunk.WriteByte(byte(operand & 0xff))
-	c.chunk.WriteByte(byte((operand >> 8) & 0xff))
+	if len(operands) == 1 {
+		// Most ops use 16-bit operand (low, high)
+		operand := operands[0]
+		c.chunk.WriteByte(byte(operand & 0xff))
+		c.chunk.WriteByte(byte((operand >> 8) & 0xff))
+		return pos
+	}
+	for _, operand := range operands {
+		c.chunk.WriteByte(byte(operand & 0xff))
+	}
 	return pos
 }
 
@@ -881,6 +1011,8 @@ func (c *Compiler) defaultValue(typeName string, constructing map[string]bool) (
 		return value.NewNone(), nil
 	case "List":
 		return value.Value{Type: value.ValList, Obj: []value.Value{}}, nil
+	case "Map":
+		return value.NewMap(), nil
 	case "Numeric":
 		return value.NewNumeric(0), nil
 	case "String":

@@ -303,7 +303,8 @@ func (vm *VM) runLoop() error {
 				if !ok || fn == nil {
 					return fmt.Errorf("type error: malformed builtin function")
 				}
-				args := vm.stack[calleeIdx+1:]
+				args := make([]value.Value, argCount)
+				copy(args, vm.stack[calleeIdx+1:])
 
 				// Pop callee and arguments off the stack
 				vm.stack = vm.stack[:calleeIdx]
@@ -313,7 +314,7 @@ func (vm *VM) runLoop() error {
 					return err
 				}
 				// Push result onto the stack
-				vm.stack = append(vm.stack, result)
+				vm.stack = append(vm.stack, cloneValue(result))
 			} else {
 				numArgs := argCount
 
@@ -324,7 +325,7 @@ func (vm *VM) runLoop() error {
 					if err != nil {
 						return err
 					}
-					args[i] = arg
+					args[i] = cloneValue(arg)
 				}
 
 				// Now pop the callee itself
@@ -543,9 +544,92 @@ func (vm *VM) runLoop() error {
 					return fmt.Errorf("index out of bounds: %d (length %d)", int(indexVal.Num), len(list))
 				}
 				vm.Push(list[idx])
-			} else {
-				return fmt.Errorf("type error: indexing unsupported for type %s", leftVal.Type)
+				break
 			}
+			if leftVal.Type == value.ValMap {
+				m, ok := leftVal.Obj.(*value.MapObject)
+				if !ok || m == nil {
+					return fmt.Errorf("type error: malformed map value")
+				}
+				key, keyErr := value.MapKey(indexVal)
+				if keyErr != nil {
+					return keyErr
+				}
+				if idx, ok := m.Index[key]; ok {
+					vm.Push(m.Entries[idx].Value)
+				} else {
+					vm.Push(value.NewNone())
+				}
+				break
+			}
+			return fmt.Errorf("type error: indexing unsupported for type %s", leftVal.Type)
+
+		case bytecode.OpIterInit:
+			iterable, err := vm.Pop()
+			if err != nil {
+				return err
+			}
+			it := &value.IteratorObject{}
+			switch iterable.Type {
+			case value.ValList:
+				list, ok := iterable.Obj.([]value.Value)
+				if !ok {
+					return fmt.Errorf("type error: malformed list value")
+				}
+				it.List = list
+			case value.ValMap:
+				m, ok := iterable.Obj.(*value.MapObject)
+				if !ok || m == nil {
+					return fmt.Errorf("type error: malformed map value")
+				}
+				it.Map = m
+			default:
+				return fmt.Errorf("type error: cannot iterate over %s", iterable.Type)
+			}
+			vm.Push(value.Value{Type: value.ValIterator, Obj: it})
+
+		case bytecode.OpIterNext:
+			target, err := vm.readJumpTarget(bytecode.OpIterNext)
+			if err != nil {
+				return err
+			}
+			itVal, err := vm.Pop()
+			if err != nil {
+				return err
+			}
+			it, ok := itVal.Obj.(*value.IteratorObject)
+			if !ok || it == nil || itVal.Type != value.ValIterator {
+				return fmt.Errorf("type error: expected iterator")
+			}
+			var key value.Value
+			var val value.Value
+			done := false
+			if it.Map != nil {
+				if it.Index >= len(it.Map.Entries) {
+					done = true
+				} else {
+					entry := it.Map.Entries[it.Index]
+					key = entry.Key
+					val = entry.Value
+					it.Index++
+				}
+			} else {
+				if it.Index >= len(it.List) {
+					done = true
+				} else {
+					key = value.NewNumeric(float64(it.Index + 1))
+					val = it.List[it.Index]
+					it.Index++
+				}
+			}
+			if done {
+				vm.Push(itVal)
+				vm.ip = target
+				break
+			}
+			vm.Push(itVal)
+			vm.Push(cloneValue(key))
+			vm.Push(cloneValue(val))
 
 		case bytecode.OpJump:
 			target, err := vm.readJumpTarget(bytecode.OpJump)
@@ -667,6 +751,12 @@ func (vm *VM) runLoop() error {
 			}
 			vm.Push(value.NewBoolean(!value.ScalarEqual(a, b)))
 
+		case bytecode.OpPop:
+			_, err := vm.Pop()
+			if err != nil {
+				return err
+			}
+
 		case bytecode.OpPushConst:
 			constIdx, err := vm.readOperand(bytecode.OpPushConst)
 			if err != nil {
@@ -687,6 +777,7 @@ func (vm *VM) runLoop() error {
 			if err != nil {
 				return err
 			}
+			retVal = cloneValue(retVal)
 
 			// Pop current frame
 			vm.frameIndex--
@@ -756,7 +847,7 @@ func (vm *VM) runLoop() error {
 			if err != nil {
 				return err
 			}
-			vm.stack[stackIndex] = val
+			vm.stack[stackIndex] = cloneValue(val)
 
 		case bytecode.OpStoreVar:
 			dataIndex, err := vm.readOperand(bytecode.OpStoreVar)
@@ -770,7 +861,7 @@ func (vm *VM) runLoop() error {
 			if err != nil {
 				return err
 			}
-			vm.globals[dataIndex] = val
+			vm.globals[dataIndex] = cloneValue(val)
 
 		case bytecode.OpSub:
 			b, err := vm.Pop()
@@ -795,27 +886,5 @@ func (vm *VM) runLoop() error {
 }
 
 func cloneValue(val value.Value) value.Value {
-	switch val.Type {
-	case value.ValList:
-		elements, ok := val.Obj.([]value.Value)
-		if !ok {
-			return val
-		}
-		cloned := make([]value.Value, len(elements))
-		for i, element := range elements {
-			cloned[i] = cloneValue(element)
-		}
-		val.Obj = cloned
-	case value.ValStruct:
-		fields, ok := val.Obj.(map[string]value.Value)
-		if !ok {
-			return val
-		}
-		cloned := make(map[string]value.Value, len(fields))
-		for name, field := range fields {
-			cloned[name] = cloneValue(field) // Recursively clone fields, including nested lists
-		}
-		val.Obj = cloned
-	}
-	return val
+	return value.Clone(val)
 }

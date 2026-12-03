@@ -10,19 +10,22 @@ import (
 
 func GetStringModule() value.Value {
 	stringModule := map[string]value.Value{
-		"Len":         value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringLen)},
-		"Lower":       value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringLower)},
-		"Upper":       value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringUpper)},
-		"Left":        value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringLeft)},
-		"Right":       value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringRight)},
-		"Mid":         value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringMid)},
-		"Split":       value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringSplit)},
-		"Join":        value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringJoin)},
-		"Replace":     value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringReplace)},
-		"Chr":         value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringChr)},
-		"Trim":        value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringTrim)},
-		"ToNumeric":   value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringToNumeric)},
-		"FromNumeric": value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringFromNumeric)}}
+		"Len":          value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringLen)},
+		"Lower":        value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringLower)},
+		"Upper":        value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringUpper)},
+		"Left":         value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringLeft)},
+		"Right":        value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringRight)},
+		"Mid":          value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringMid)},
+		"Split":        value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringSplit)},
+		"Join":         value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringJoin)},
+		"Replace":      value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringReplace)},
+		"Chr":          value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringChr)},
+		"Trim":         value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringTrim)},
+		"ToNumeric":    value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringToNumeric)},
+		"TryToNumeric": value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringTryToNumeric)},
+		"IsNumeric":    value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringIsNumeric)},
+		"ParseNumeric": value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringParseNumeric)},
+		"FromNumeric":  value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(stringFromNumeric)}}
 	return value.Value{
 		Type: value.ValStruct,
 		Obj:  stringModule,
@@ -183,15 +186,53 @@ func stringTrim(args []value.Value) (value.Value, error) {
 	return value.NewString(strings.TrimSpace(args[0].Str)), nil
 }
 
+func parseNumericString(s string) (float64, bool) {
+	n, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
+		return 0, false
+	}
+	return n, true
+}
+
 func stringToNumeric(args []value.Value) (value.Value, error) {
 	if len(args) != 1 || args[0].Type != value.ValString {
 		return value.NewNone(), fmt.Errorf("String.ToNumeric() requires 1 String argument")
 	}
-	f, err := strconv.ParseFloat(strings.TrimSpace(args[0].Str), 64)
-	if err != nil {
+	n, ok := parseNumericString(args[0].Str)
+	if !ok {
 		return value.NewNumeric(0), nil
 	}
-	return value.NewNumeric(f), nil
+	return value.NewNumeric(n), nil
+}
+
+func stringTryToNumeric(args []value.Value) (value.Value, error) {
+	if len(args) != 1 || args[0].Type != value.ValString {
+		return value.NewNone(), fmt.Errorf("String.TryToNumeric() requires 1 String argument")
+	}
+	n, ok := parseNumericString(args[0].Str)
+	return value.Value{Type: value.ValStruct, Obj: map[string]value.Value{
+		"Ok":    value.NewBoolean(ok),
+		"Value": value.NewNumeric(n),
+	}}, nil
+}
+
+func stringIsNumeric(args []value.Value) (value.Value, error) {
+	if len(args) != 1 || args[0].Type != value.ValString {
+		return value.NewNone(), fmt.Errorf("String.IsNumeric() requires 1 String argument")
+	}
+	_, ok := parseNumericString(args[0].Str)
+	return value.NewBoolean(ok), nil
+}
+
+func stringParseNumeric(args []value.Value) (value.Value, error) {
+	if len(args) != 1 || args[0].Type != value.ValString {
+		return value.NewNone(), fmt.Errorf("String.ParseNumeric() requires 1 String argument")
+	}
+	n, ok := parseNumericString(args[0].Str)
+	if !ok {
+		return value.NewNone(), fmt.Errorf("String.ParseNumeric(): %q is not a valid Numeric", args[0].Str)
+	}
+	return value.NewNumeric(n), nil
 }
 
 func stringFromNumeric(args []value.Value) (value.Value, error) {

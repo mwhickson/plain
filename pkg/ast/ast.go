@@ -109,6 +109,46 @@ func (fs *ForStatement) String() string {
 }
 
 //
+// ForEachStatement
+//
+
+type ForEachStatement struct {
+	token.Token
+	KeyName   *Identifier // Optional: index for lists, key for maps/structs
+	ValueName *Identifier
+	Iterable  Expression
+	Body      []Statement
+}
+
+func (fes *ForEachStatement) statementNode()       {}
+func (fes *ForEachStatement) TokenLiteral() string { return fes.Literal }
+func (fes *ForEachStatement) String() string {
+	var out string
+	out += "For "
+	if fes.KeyName != nil {
+		out += fes.KeyName.String() + ", "
+	}
+	out += fes.ValueName.String() + " In " + fes.Iterable.String()
+	for _, s := range fes.Body {
+		out += s.String()
+	}
+	out += " End For"
+	return out
+}
+
+//
+// ContinueStatement
+//
+
+type ContinueStatement struct {
+	token.Token
+}
+
+func (cs *ContinueStatement) statementNode()       {}
+func (cs *ContinueStatement) TokenLiteral() string { return cs.Literal }
+func (cs *ContinueStatement) String() string       { return "Continue" }
+
+//
 // WhileStatement
 //
 
@@ -151,6 +191,7 @@ type FunctionStatement struct {
 	Receiver   *StructMember // Optional receiver parameter e.g. (v As Vector2D)
 	Name       *Identifier
 	Parameters []*Parameter
+	ReturnType string
 	Body       []Statement
 }
 
@@ -167,7 +208,11 @@ func (fs *FunctionStatement) String() string {
 	for _, p := range fs.Parameters {
 		params = append(params, p.String())
 	}
-	out += strings.Join(params, ", ") + ") "
+	out += strings.Join(params, ", ") + ")"
+	if fs.ReturnType != "" {
+		out += " As " + fs.ReturnType
+	}
+	out += " "
 	for _, s := range fs.Body {
 		out += s.String()
 	}
