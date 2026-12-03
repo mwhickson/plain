@@ -32,16 +32,17 @@ PLAIN features a small, opinionated set of primitive and composite types:
 
 ### 2.1 Mutability and Declarations
 Variables are explicitly bound using `Var` (mutable) or `Const` (immutable). Assigning
-to a `Const` binding is a compile-time error. Direct property assignment through a
-`Const` identifier is also rejected (e.g. `Const e ...; e.Count = 1` is an error).
-`Const` declarations require an initializer. A typed `Var` may omit its initializer;
-primitive variables receive their zero value, lists start empty, maps start empty, and
-declared `Struct` variables receive a fresh record whose fields have their type's default
-values. A field that would recursively contain its enclosing record defaults to `None`.
+to a `Const` binding is a compile-time error. `Const` declarations require an initializer.
+A typed `Var` may omit its initializer; primitive variables receive their zero value, lists
+start empty, maps start empty, and declared `Struct` variables receive a fresh record whose
+fields have their type's default values. A field that would recursively contain its enclosing
+record defaults to `None`.
 
-`Const` is a binding/intent guardrail. PLAIN also uses value-copy semantics for
+`Const` enforces binding immutability and rejects direct property assignment through a
+`Const` binding, including nested property paths rooted at a `Const` identifier
+(e.g. `e.Count = 1` or `o.Inner.X = 1`). PLAIN also uses value-copy semantics for
 composite values passed across assignments, calls, returns, and container updates to
-avoid aliasing surprises.
+reduce aliasing surprises.
 
 ```plain
 Const AppName As String = "PLAIN Desktop"

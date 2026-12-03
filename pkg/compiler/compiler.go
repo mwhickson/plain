@@ -93,6 +93,9 @@ func (c *Compiler) compileNode(node ast.Node) error {
 			}
 
 		case *ast.PropertyAccessExpression:
+			if name, ok := c.rootConstName(left.Left); ok {
+				return fmt.Errorf("cannot assign to property through constant: %s", name)
+			}
 			// 1. Compile object expression (pushes struct value)
 			if err := c.Compile(left.Left); err != nil {
 				return err
@@ -1050,4 +1053,19 @@ func (c *Compiler) registerGlobalModule(name string, slot byte) {
 	}
 	c.symbolTable.Store[name] = symbol
 	c.variableTypes[name] = "Struct" // Modules are struct namespaces
+}
+
+func (c *Compiler) rootConstName(expr ast.Expression) (string, bool) {
+	switch e := expr.(type) {
+	case *ast.Identifier:
+		sym, exists := c.symbolTable.Resolve(e.Value)
+		if exists && sym.Immutable {
+			return e.Value, true
+		}
+	case *ast.PropertyAccessExpression:
+		return c.rootConstName(e.Left)
+	case *ast.IndexExpression:
+		return c.rootConstName(e.Left)
+	}
+	return "", false
 }

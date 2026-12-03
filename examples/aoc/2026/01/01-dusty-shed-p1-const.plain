@@ -1,0 +1,70 @@
+'
+' Advent of Code 2026
+' 01 - Dusty Shed (P1 + Const hardening alternate)
+' https://adventofcode.com/2026/day/1
+'
+' Alternate solution showcasing P1 features with hardened Const semantics.
+' Original: 01-dusty-shed.plain (unchanged, intentionally uses older mutable-Const style)
+' P1 alternate: 01-dusty-shed-p1.plain
+'
+' Comparison highlights vs 01-dusty-shed-p1.plain:
+' - Const hardening: direct property mutation through a Const binding is a compile error.
+' - Immutable update style: build new records/lists/maps instead of mutating Const-bound state.
+' - Uses Struct-copy style helper for record updates where needed.
+'
+
+Const ERROR_NO_ERRORS_SUCCESS As Numeric = 0
+
+Const DATA_DIR As String = Environment.GetScriptDir() + "/"
+Const SAMPLE_FILE As String = "sample.txt"
+Const DATA_FILE As String = "data.txt"
+
+System.SetErrorHandler(MyErrorHandler)
+Const Result As Numeric = Main()
+System.Exit(Result)
+
+Function Main() As Numeric
+	Const lines As List = String.Split(File.ReadText(DATA_DIR + DATA_FILE), Environment.NewLine())
+	Var counts As Map = Map.Empty()
+
+	For line In lines
+		Const text As String = String.Trim(line)
+		If String.Len(text) == 0 Then
+			Continue
+		End If
+
+		Const parsed As Struct = String.TryToNumeric(text)
+		If parsed.Ok == False Or parsed.Value <= 0 Then
+			Continue
+		End If
+
+		Const id As Numeric = parsed.Value
+		Const nextCount As Numeric = Map.GetOr(counts, id, 0) + 1
+		counts = Map.Set(counts, id, nextCount)
+	End For
+
+	Const entries As List = Map.Entries(counts)
+	Const byCountDesc As List = List.SortBy(entries, "Value", "Desc")
+	Const byCountAsc As List = List.SortBy(entries, "Value", "Asc")
+
+	Const lookupMost As Numeric = ProductOfTopIDs(byCountDesc, 3)
+	Console.PrintLine("Lookup [Most Common]: " + String.FromNumeric(lookupMost))
+
+	Const lookupLeast As Numeric = ProductOfTopIDs(byCountAsc, 3)
+	Console.PrintLine("Lookup [Least Common]: " + String.FromNumeric(lookupLeast))
+
+	Return ERROR_NO_ERRORS_SUCCESS
+End Function
+
+Function ProductOfTopIDs(entries As List, n As Numeric) As Numeric
+	Var product As Numeric = 1
+	Const top As List = List.Take(entries, n)
+	For entry In top
+		product = product * entry.Key
+	End For
+	Return product
+End Function
+
+Function MyErrorHandler(errMsg As String)
+    Console.Print("Caught runtime error: " + errMsg)
+End Function
