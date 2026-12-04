@@ -63,8 +63,15 @@ Struct Region
 End Struct
 
 Function GetSquareCountFromRegion(r As Region) As Numeric
-	' TODO: ...
+	' TODO: loop with IsSquare for possible squares in region
 	Return 0
+End Function
+
+Function IsSquare(r As Region, top As Numeric, left As Numeric, bottom As Numeric, right As Numeric) As Boolean
+	If top > 0 And left > 0 And bottom <= r.Height And right <= r.Width And bottom > top And right > left Then
+		' TODO: if top+left, top+right, bottom+left, bottom+right are all trees ... it's a square
+	End If
+	Return False
 End Function
 
 Function PrintRegion(r As Region)
