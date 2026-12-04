@@ -35,6 +35,14 @@ Function Main() As Numeric
 	Const region1_30square As Region = ReadRegionFile(DATA_DIR + "tests/thirty-square/0001.txt")
 
 	PrintRegion(region1_30square) 'DEBUG:
+
+	Const testSquare As Boolean = IsSquare(region1_30square, 1, 1, region1_30square.Height, region1_30square.Width)
+	If testSquare Then
+		Console.PrintLine("Is square")
+	Else
+		Console.PrintLine("Is NOT square")
+	End If
+
 	Const testResult As Boolean = TestRegion(region1_30square, 30)
 	If testResult Then
 		Console.PrintLine("Test succeeded")
@@ -69,7 +77,17 @@ End Function
 
 Function IsSquare(r As Region, top As Numeric, left As Numeric, bottom As Numeric, right As Numeric) As Boolean
 	If top > 0 And left > 0 And bottom <= r.Height And right <= r.Width And bottom > top And right > left Then
-		' TODO: if top+left, top+right, bottom+left, bottom+right are all trees ... it's a square
+		Const top As String = r.Lines[top]
+		Const bottom As String = r.Lines[bottom]
+
+		Const topLeft As String = String.Mid(top, left, 1)
+		Const topRight As String = String.Mid(top, right, 1)
+		Const bottomLeft As String = String.Mid(bottom, left, 1)
+		Const bottomRight As String = String.Mid(bottom, right, 1)
+
+		If topLeft == TREE And topRight == TREE And bottomLeft == TREE And bottomRight == TREE Then
+			Return True
+		End If
 	End If
 	Return False
 End Function
