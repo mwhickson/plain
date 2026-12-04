@@ -89,22 +89,6 @@ Standard library modules are exposed as global `Struct` namespaces pre-registere
   * `GetScriptDir()` — Return the active script's directory, or the working directory if no script path is set.
   * `NewLine()` — Return the platform newline sequence.
 
-### Map *(Implemented — Global Slot 11)*
-
-* **Purpose**: Immutable key-value collections for counting, grouping, and lookup.
-* **Implemented Functions**:
-  * `Empty()` — Return an empty Map.
-  * `Entries(map)` — Return a List of Structs with `Key` and `Value` fields in insertion order.
-  * `Get(map, key)` — Return the value, or `None` when missing.
-  * `GetOr(map, key, defaultValue)` — Return the value, or `defaultValue` when missing.
-  * `Has(map, key)` — Return whether the key exists.
-  * `Keys(map)` / `Values(map)` — Return insertion-order Lists.
-  * `Len(map)` — Return the number of entries.
-  * `Remove(map, key)` — Return a copy without the key.
-  * `Set(map, key, value)` — Return a copy with `key` set to `value`.
-* **Keys**: Supported key types are `String`, `Numeric`, and `Boolean`. Composite keys are rejected.
-* **Immutability**: `Set` and `Remove` return new Maps and leave inputs unchanged.
-
 ### File *(Implemented — Global Slot 7)*
 
 * **Purpose**: Synchronous whole-file text and byte input/output.
@@ -193,6 +177,22 @@ Standard library modules are exposed as global `Struct` namespaces pre-registere
   * `SetLevel(level)`
   * `SetOutputFile(path)`
   * `Warn(message)`
+
+### Map *(Implemented — Global Slot 11)*
+
+* **Purpose**: Immutable key-value collections for counting, grouping, and lookup.
+* **Implemented Functions**:
+  * `Empty()` — Return an empty Map.
+  * `Entries(map)` — Return a List of Structs with `Key` and `Value` fields in insertion order.
+  * `Get(map, key)` — Return the value, or `None` when missing.
+  * `GetOr(map, key, defaultValue)` — Return the value, or `defaultValue` when missing.
+  * `Has(map, key)` — Return whether the key exists.
+  * `Keys(map)` / `Values(map)` — Return insertion-order Lists.
+  * `Len(map)` — Return the number of entries.
+  * `Remove(map, key)` — Return a copy without the key.
+  * `Set(map, key, value)` — Return a copy with `key` set to `value`.
+* **Keys**: Supported key types are `String`, `Numeric`, and `Boolean`. Composite keys are rejected.
+* **Immutability**: `Set` and `Remove` return new Maps and leave inputs unchanged.
 
 ### Math *(Implemented — Global Slot 5)*
 
