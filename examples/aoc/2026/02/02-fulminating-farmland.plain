@@ -7,7 +7,6 @@
 Const ERROR_NO_ERRORS_SUCCESS As Numeric = 0
 
 Const DATA_DIR As String = Environment.GetScriptDir() + "/"
-Const SAMPLE_FILE As String = "sample.txt"
 Const DATA_FILE As String = "data.txt"
 
 Const PATTERN As String = "roygbv"
@@ -51,6 +50,9 @@ Function Main() As Numeric
 	Const program As String = RearrangeProgramForMaximumLength(lines[1])
 	Const data As String = BuildSampleData(PATTERN, program)
 	Console.PrintLine(String.FromNumeric(GetProgramResult(program, data)))
+
+	' exit cleanly
+	Return ERROR_NO_ERRORS_SUCCESS
 
 End Function
 

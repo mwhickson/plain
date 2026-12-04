@@ -1,0 +1,101 @@
+'
+' Advent of Code 2026
+' 03 - Foggy Forest
+' https://adventofcode.com/2026/day/3
+'
+
+Const ERROR_NO_ERRORS_SUCCESS As Numeric = 0
+
+Const DATA_DIR As String = Environment.GetScriptDir() + "/"
+Const DATA_FILE As String = "data.txt"
+
+Const TREE As String = "#"
+Const GROUND As String = "."
+
+System.SetErrorHandler(MyErrorHandler)
+Const Result As Numeric = Main()
+System.Exit(Result)
+
+'----------
+
+Function Main() As Numeric
+
+	Const region1_1square As Region = ReadRegionFile(DATA_DIR + "tests/one-square/0001.txt")
+	Const region2_1square As Region = ReadRegionFile(DATA_DIR + "tests/one-square/0002.txt")
+	Const region3_1square As Region = ReadRegionFile(DATA_DIR + "tests/one-square/0003.txt")
+	Const region4_1square As Region = ReadRegionFile(DATA_DIR + "tests/one-square/0004.txt")
+
+	Const region1_2square As Region = ReadRegionFile(DATA_DIR + "tests/two-square/0001.txt")
+	Const region2_2square As Region = ReadRegionFile(DATA_DIR + "tests/two-square/0002.txt")
+	Const region3_2square As Region = ReadRegionFile(DATA_DIR + "tests/two-square/0003.txt")
+	Const region4_2square As Region = ReadRegionFile(DATA_DIR + "tests/two-square/0004.txt")
+
+	Const region1_5square As Region = ReadRegionFile(DATA_DIR + "tests/five-square/0001.txt")
+
+	Const region1_30square As Region = ReadRegionFile(DATA_DIR + "tests/thirty-square/0001.txt")
+
+	PrintRegion(region1_30square) 'DEBUG:
+	Const testResult As Boolean = TestRegion(region1_30square, 30)
+	If testResult Then
+		Console.PrintLine("Test succeeded")
+	Else
+		Console.PrintLine("Test failed")
+	End If
+
+	' TODO:
+
+	' exit cleanly
+	Return ERROR_NO_ERRORS_SUCCESS
+
+End Function
+
+Function MyErrorHandler(errMsg As String)
+    Console.Print("Caught runtime error: " + errMsg)
+End Function
+
+'----------
+
+Struct Region
+	Lines As List
+	Height As Numeric
+	Squares As Numeric
+	Width As Numeric
+End Struct
+
+Function GetSquareCountFromRegion(r As Region) As Numeric
+	' TODO: ...
+	Return 0
+End Function
+
+Function PrintRegion(r As Region)
+	For i As Numeric = 1 To List.Len(r.Lines)
+		Console.PrintLine(r.Lines[i])
+	End For
+	Console.PrintLine("Height: " + String.FromNumeric(r.Height) + " | Width: " + String.FromNumeric(r.Width) + " | Squares: " + String.FromNumeric(r.Squares))
+End Function
+
+Function ReadRegionFile(filename As String) As Region
+	Var r As Region
+
+	If File.Exists(filename) Then
+		Const lines As List = String.Split(File.ReadText(filename), Environment.NewLine())
+		For i As Numeric = 1 To List.Len(lines)
+			If String.Len(String.Trim(lines[i])) > 0 Then
+				r.Lines = List.Append(r.Lines, lines[i])
+			End If
+		End For
+
+		If List.Len(r.Lines) Then
+			r.Height = List.Len(r.Lines)
+			r.Squares = GetSquareCountFromRegion(r)
+			r.Width = String.Len(r.Lines[1])
+		End If
+	End If
+
+	Return r
+End Function
+
+Function TestRegion(r As Region, expectedSquares As Numeric) As Boolean
+	Const result As Boolean = GetSquareCountFromRegion(r) == expectedSquares
+	Return result
+End Function
