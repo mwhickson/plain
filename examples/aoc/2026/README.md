@@ -14,3 +14,17 @@ Well, that was easy enough... but, exposed some ugliness in PLAIN.
 - Setting up a default `Struct` to serve my "top 3" variables (for most and least common) resulted in writes updating all variables
 
 I could run out of road fast, but I should be able to nudge the language along to get a little more travel in.
+
+## Day 2: Fulminating Farmland
+
+Still not particularly difficult; however, the nature of the problems to date have been unsatisfactory.
+
+It's data munging, and there's a hypothetical reason for completing the task; however, it feel lacking... to me anyway.
+
+I suppose [Ruby Quiz](http://rubyquiz.com/) or [The Python Challenge](https://www.pythonchallenge.com/) feel more productive.
+
+Oh well, best not to overthink it.
+
+## Day 3: Foggy Forest
+
+TODO:

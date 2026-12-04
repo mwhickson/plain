@@ -1,0 +1,109 @@
+'
+' Advent of Code 2026
+' 02 - Fulminating Farmland
+' https://adventofcode.com/2026/day/2
+'
+
+Const ERROR_NO_ERRORS_SUCCESS As Numeric = 0
+
+Const DATA_DIR As String = Environment.GetScriptDir() + "/"
+Const SAMPLE_FILE As String = "sample.txt"
+Const DATA_FILE As String = "data.txt"
+
+Const PATTERN As String = "roygbv"
+Const LONG_PATTERN As String = "rvbgyo"
+
+System.SetErrorHandler(MyErrorHandler)
+Const Result As Numeric = Main()
+System.Exit(Result)
+
+'----------
+
+Function Main() As Numeric
+
+' 	Const TestProgram1 As String = "obbvb" '16
+' 	Const TestProgram2 As String = "roygbv" '11
+' 	Const TestProgram3 As String = "vbgyor" '30
+' 	Const TestProgram4 As String = "vvvvvv" '35
+'
+' 	Const TestData1 As String = BuildSampleData(PATTERN, TestProgram1)
+' 	Const TestData2 As String = BuildSampleData(PATTERN, TestProgram2)
+' 	Const TestData3 As String = BuildSampleData(PATTERN, TestProgram3)
+' 	Const TestData4 As String = BuildSampleData(PATTERN, TestProgram4)
+'
+' 	Console.PrintLine(TestProgram1 + ": " + String.FromNumeric(GetProgramResult(TestProgram1, TestData1))) 'DEBUG:
+' 	Console.PrintLine(TestProgram2 + ": " + String.FromNumeric(GetProgramResult(TestProgram2, TestData2))) 'DEBUG:
+' 	Console.PrintLine(TestProgram3 + ": " + String.FromNumeric(GetProgramResult(TestProgram3, TestData3))) 'DEBUG:
+' 	Console.PrintLine(TestProgram4 + ": " + String.FromNumeric(GetProgramResult(TestProgram4, TestData4))) 'DEBUG:
+
+' 	Const TestProgram1b As String = RearrangeProgramForMaximumLength("rybryb") 'rrbbyy:32
+' 	Const TestProgram2b As String = RearrangeProgramForMaximumLength("vrvbvg") 'rvvvbg:33
+' 	Const TestProgram3b As String = RearrangeProgramForMaximumLength("groovyyoyo") ':55
+' 	Const TestProgram4b As String = RearrangeProgramForMaximumLength("roygbvroygbvroygbv") ':103
+'
+' 	Console.PrintLine(TestProgram1b + ": " + String.FromNumeric(GetProgramResult(TestProgram1b, BuildSampleData(PATTERN, TestProgram1b)))) 'DEBUG:
+' 	Console.PrintLine(TestProgram2b + ": " + String.FromNumeric(GetProgramResult(TestProgram2b, BuildSampleData(PATTERN, TestProgram2b)))) 'DEBUG:
+' 	Console.PrintLine(TestProgram3b + ": " + String.FromNumeric(GetProgramResult(TestProgram3b, BuildSampleData(PATTERN, TestProgram3b)))) 'DEBUG:
+' 	Console.PrintLine(TestProgram4b + ": " + String.FromNumeric(GetProgramResult(TestProgram4b, BuildSampleData(PATTERN, TestProgram4b)))) 'DEBUG:
+
+	Const lines As List = String.Split(File.ReadText(DATA_DIR + DATA_FILE), Environment.NewLine())
+	' Const program As String = lines[1]
+	Const program As String = RearrangeProgramForMaximumLength(lines[1])
+	Const data As String = BuildSampleData(PATTERN, program)
+	Console.PrintLine(String.FromNumeric(GetProgramResult(program, data)))
+
+End Function
+
+Function MyErrorHandler(errMsg As String)
+    Console.Print("Caught runtime error: " + errMsg)
+End Function
+
+'----------
+
+Function BuildSampleData(pattern As String, program As String) As String
+	Var data As String = ""
+	Const programLength As Numeric = String.Len(program)
+	For i As Numeric = 1 To programLength
+		data = data + pattern
+	End For
+	Return data
+End Function
+
+Function GetProgramResult(program As String, data As String) As Numeric
+	Var currentPosition As Numeric = 1
+	For i As Numeric = 1 To String.Len(program)
+		Const letter As String = String.Mid(program, i, 1)
+		For j As Numeric = currentPosition + 1 To String.Len(data)
+			Const dataLetter As String = String.Mid(data, j, 1)
+			currentPosition = currentPosition + 1
+			If letter == dataLetter Then
+				Break
+			End If
+		End For
+	End For
+	Return currentPosition - 1
+End Function
+
+Function RearrangeProgramForMaximumLength(program As String) As String
+	Var newProgram As String = ""
+
+	Var counts As Map = Map.Empty()
+	Var entries As List = []
+
+	For i As Numeric = 1 To String.Len(program)
+		Const letter As String = String.Mid(program, i, 1)
+		Const nextCount As Numeric = Map.GetOr(counts, letter, 0) + 1
+		counts = Map.Set(counts, letter, nextCount)
+	End For
+
+	For j As Numeric = 1 To String.Len(LONG_PATTERN)
+		Const letter As String = String.Mid(LONG_PATTERN, j, 1)
+		If Map.GetOr(counts, letter, 0) > 0 Then
+			For k As Numeric = 1 To Map.Get(counts, letter)
+				newProgram = newProgram + letter
+			End For
+		End If
+	End For
+
+	Return newProgram
+End Function
