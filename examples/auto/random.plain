@@ -1,0 +1,118 @@
+' Automated stress tests for the active Random standard-library API.
+' Run with: go run ./cmd/plain examples/auto/random.plain
+
+Var checksPassed As Numeric = 0
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Function CheckItems(actual As List, expected As List, label As String)
+    Check(List.Len(actual) == List.Len(expected), label + " length")
+    For i As Numeric = 1 To List.Len(expected)
+        Check(actual[i] == expected[i], label + " item " + String.FromNumeric(i))
+    End For
+End Function
+
+Function IsHexDigit(character As String) As Boolean
+    Return String.InStr("0123456789abcdef", character) > 0
+End Function
+
+Function CheckSeedError(errorMessage As String)
+    Check(String.InStr(errorMessage, "Random.Seed() seed must be a finite signed 64-bit integer") > 0, "Seed rejects fractional input")
+    Console.PrintLine("PASS: Random (" + String.FromNumeric(checksPassed) + " checks)")
+    System.Exit(0)
+End Function
+
+Var candidates As List = ["red", "green", "blue", "gold", "violet"]
+Var source As List = [1, 2, 3, 4, 5, 6, 7, 8]
+
+' A seed reproduces the complete shared-generator sequence.
+Check(Random.Seed(42) == None, "Seed returns None")
+Var firstFloat As Numeric = Random.Float()
+Var firstInt As Numeric = Random.Int(-20, 20)
+Var firstChoice As String = Random.Choice(candidates)
+Var firstChance As Boolean = Random.Chance(37)
+Var firstShuffle As List = Random.Shuffle(source)
+Var firstGuid As String = Random.Guid()
+
+Check(Random.Seed(42) == None, "Seed can reset the generator")
+Check(Random.Float() == firstFloat, "Seed reproduces Float")
+Check(Random.Int(-20, 20) == firstInt, "Seed reproduces Int")
+Check(Random.Choice(candidates) == firstChoice, "Seed reproduces Choice")
+Check(Random.Chance(37) == firstChance, "Seed reproduces Chance")
+CheckItems(Random.Shuffle(source), firstShuffle, "Seed reproduces Shuffle")
+Check(Random.Guid() == firstGuid, "Seed reproduces Guid")
+
+' Float is half-open [0, 1); fixed bounds, reversed bounds, and signed bounds.
+Random.Seed(5)
+For i As Numeric = 1 To 64
+    Var sample As Numeric = Random.Float()
+    Check(sample >= 0 And sample < 1, "Float range sample " + String.FromNumeric(i))
+End For
+Check(Random.Int(7, 7) == 7, "Int fixed inclusive bound")
+Var reversedInt As Numeric = Random.Int(7, -7)
+Check(reversedInt >= -7 And reversedInt <= 7, "Int accepts reversed signed bounds")
+For i As Numeric = 1 To 64
+    Var sample As Numeric = Random.Int(-3, 4)
+    Check(sample >= -3 And sample <= 4, "Int inclusive range sample " + String.FromNumeric(i))
+End For
+
+' Probability endpoints are deterministic; intermediate probabilities are seeded.
+Random.Seed(9)
+For i As Numeric = 1 To 16
+    Check(Random.Chance(0) == False, "Chance zero is always false")
+    Check(Random.Chance(100) == True, "Chance one hundred is always true")
+End For
+Random.Seed(17)
+Var chanceA As Boolean = Random.Chance(50)
+Random.Seed(17)
+Check(Random.Chance(50) == chanceA, "Chance is reproducible")
+
+' Choice handles empty/singleton inputs and returns only source members.
+Check(Random.Choice([]) == None, "Choice empty list returns None")
+Check(Random.Choice(["only"]) == "only", "Choice singleton")
+Random.Seed(31)
+For i As Numeric = 1 To 64
+    Var selected As String = Random.Choice(candidates)
+    Check(List.Contains(candidates, selected), "Choice member sample " + String.FromNumeric(i))
+End For
+
+' Shuffle preserves every item, does not change the input, and handles boundaries.
+Random.Seed(23)
+Var shuffled As List = Random.Shuffle(source)
+Check(List.Len(shuffled) == List.Len(source), "Shuffle preserves length")
+CheckItems(List.Sort(shuffled), source, "Shuffle preserves all values")
+CheckItems(source, [1, 2, 3, 4, 5, 6, 7, 8], "Shuffle leaves source unchanged")
+CheckItems(Random.Shuffle([]), [], "Shuffle empty list")
+CheckItems(Random.Shuffle(["only"]), ["only"], "Shuffle singleton")
+
+' GUID/UUID format follows the RFC 4122 version-4 and variant bit layout.
+Var guid As String = firstGuid
+Check(String.Len(guid) == 36, "Guid length")
+Check(String.Mid(guid, 9, 1) == "-", "Guid first separator")
+Check(String.Mid(guid, 14, 1) == "-", "Guid second separator")
+Check(String.Mid(guid, 19, 1) == "-", "Guid third separator")
+Check(String.Mid(guid, 24, 1) == "-", "Guid fourth separator")
+Check(String.Mid(guid, 15, 1) == "4", "Guid version nibble")
+Var variant As String = String.Lower(String.Mid(guid, 20, 1))
+Check(variant == "8" Or variant == "9" Or variant == "a" Or variant == "b", "Guid variant nibble")
+For i As Numeric = 1 To String.Len(guid)
+    If i != 9 And i != 14 And i != 19 And i != 24 Then
+        Check(IsHexDigit(String.Lower(String.Mid(guid, i, 1))), "Guid hexadecimal character " + String.FromNumeric(i))
+    End If
+End For
+Random.Seed(73)
+Var aliasGuid As String = Random.Guid()
+Random.Seed(73)
+Check(Random.UUID() == aliasGuid, "UUID alias and Guid share format and sequence")
+
+' Invalid seeds must fail rather than silently truncating.
+System.SetErrorHandler(CheckSeedError)
+Random.Seed(1.5)
+Console.PrintLine("FAIL: Random.Seed accepted a fractional seed")
+System.Exit(1)
