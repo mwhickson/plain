@@ -165,6 +165,9 @@ func MapKey(v Value) (string, error) {
 		}
 		return "b:false", nil
 	case ValNumeric:
+		if v.Num == 0 {
+			return "n:0", nil
+		}
 		return fmt.Sprintf("n:%x", mathFloat64bits(v.Num)), nil
 	case ValString:
 		return "s:" + v.Str, nil

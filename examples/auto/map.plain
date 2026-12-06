@@ -1,0 +1,130 @@
+' Automated stress tests for the active Map standard-library API.
+' Run with: go run ./cmd/plain examples/auto/map.plain
+
+Var checksPassed As Numeric = 0
+
+Struct Payload
+    Name As String
+    Values As List
+End Struct
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Function CheckItems(actual As List, expected As List, label As String)
+    Check(List.Len(actual) == List.Len(expected), label + " length")
+    For i As Numeric = 1 To List.Len(expected)
+        Check(actual[i] == expected[i], label + " item " + String.FromNumeric(i))
+    End For
+End Function
+
+Function CheckCompositeKeyError(errorMessage As String)
+    Check(String.InStr(errorMessage, "Map keys must be String, Numeric, or Boolean") > 0, "Map rejects composite keys")
+    Console.PrintLine("PASS: Map (" + String.FromNumeric(checksPassed) + " checks)")
+    System.Exit(0)
+End Function
+
+' Empty maps distinguish missing keys from stored None values.
+Var empty As Map = Map.Empty()
+Check(Map.Len(empty) == 0, "Empty and Len")
+Check(Map.Count(empty) == 0, "Count alias")
+Check(Map.Has(empty, "missing") == False, "Has missing key")
+Check(Map.ContainsKey(empty, "missing") == False, "ContainsKey alias on missing key")
+Check(Map.Get(empty, "missing") == None, "Get missing key")
+Check(Map.GetOr(empty, "missing", 42) == 42, "GetOr missing fallback")
+CheckItems(Map.Keys(empty), [], "Keys empty map")
+CheckItems(Map.Values(empty), [], "Values empty map")
+CheckItems(Map.Entries(empty), [], "Entries empty map")
+
+' String, Numeric, and Boolean keys are distinct; insertions preserve order.
+Var original As Map = Map.Set(empty, "Name", "Ada")
+original = Map.Set(original, 2, "two")
+original = Map.Set(original, True, "yes")
+original = Map.Set(original, "nullable", None)
+original = Map.Set(original, "name", "lowercase")
+Check(Map.Len(original) == 5, "Set adds entries")
+Check(Map.Has(original, "Name") == True, "Has String key")
+Check(Map.ContainsKey(original, 2) == True, "ContainsKey Numeric key")
+Check(Map.Has(original, True) == True, "Has Boolean key")
+Check(Map.Has(original, "2") == False, "Numeric and String keys differ")
+Check(Map.Has(original, False) == False, "True and False keys differ")
+Check(Map.Has(original, "name") == True, "String keys are case-sensitive")
+Check(Map.Has(original, "Name") == True, "String key exact match")
+Check(Map.Get(original, "Name") == "Ada", "Get String value")
+Check(Map.Get(original, 2) == "two", "Get Numeric key")
+Check(Map.Get(original, True) == "yes", "Get Boolean key")
+Check(Map.Get(original, "nullable") == None, "Get stored None")
+Check(Map.Has(original, "nullable") == True, "Has distinguishes stored None from missing")
+Check(Map.GetOr(original, "nullable", 42) == None, "GetOr uses stored None")
+Check(Map.GetOr(original, "missing", "fallback") == "fallback", "GetOr missing String fallback")
+CheckItems(Map.Keys(original), ["Name", 2, True, "nullable", "name"], "Keys insertion order")
+CheckItems(Map.Values(original), ["Ada", "two", "yes", None, "lowercase"], "Values insertion order")
+
+Var entries As List = Map.Entries(original)
+Check(List.Len(entries) == 5, "Entries count")
+Check(entries[1].Key == "Name" And entries[1].Value == "Ada", "Entries first item")
+Check(entries[2].Key == 2 And entries[2].Value == "two", "Entries Numeric key")
+Check(entries[3].Key == True And entries[3].Value == "yes", "Entries Boolean key")
+Check(entries[4].Key == "nullable" And entries[4].Value == None, "Entries stored None")
+Check(entries[5].Key == "name" And entries[5].Value == "lowercase", "Entries final item")
+
+' Set replaces in place without mutating its input or changing key order.
+Var updated As Map = Map.Set(original, "Name", "Grace")
+Check(Map.Len(updated) == 5, "Set replacement does not add a duplicate")
+Check(Map.Get(updated, "Name") == "Grace", "Set replacement value")
+Check(Map.Get(original, "Name") == "Ada", "Set leaves source unchanged")
+CheckItems(Map.Keys(updated), ["Name", 2, True, "nullable", "name"], "Set replacement preserves order")
+CheckItems(Map.Keys(original), ["Name", 2, True, "nullable", "name"], "Set leaves original order unchanged")
+
+' Remove/Delete are immutable aliases; removal compacts and preserves remaining order.
+Var removed As Map = Map.Remove(original, 2)
+Check(Map.Len(removed) == 4, "Remove existing key")
+Check(Map.Has(removed, 2) == False, "Remove key is absent")
+CheckItems(Map.Keys(removed), ["Name", True, "nullable", "name"], "Remove preserves remaining order")
+Check(Map.Len(original) == 5, "Remove leaves source unchanged")
+Check(Map.Get(original, 2) == "two", "Remove preserves original value")
+Var deleted As Map = Map.Delete(original, True)
+Check(Map.Len(deleted) == 4, "Delete alias")
+Check(Map.Has(deleted, True) == False, "Delete alias removes key")
+CheckItems(Map.Keys(deleted), ["Name", 2, "nullable", "name"], "Delete preserves order")
+Var absentRemoval As Map = Map.Remove(original, "absent")
+Check(Map.Len(absentRemoval) == 5, "Remove absent key keeps map")
+CheckItems(Map.Keys(absentRemoval), ["Name", 2, True, "nullable", "name"], "Remove absent key preserves order")
+
+' Set, Get, and GetOr copy composite values instead of exposing stored aliases.
+Var payload As Payload
+payload.Name = "original"
+payload.Values = [3, 5]
+Var withPayload As Map = Map.Set(original, "payload", payload)
+payload.Name = "changed after Set"
+Check(Map.Get(withPayload, "payload").Name == "original", "Set copies Struct value")
+Var fetched As Payload = Map.Get(withPayload, "payload")
+fetched.Name = "changed after Get"
+fetched.Values = List.Append(fetched.Values, 7)
+Check(Map.Get(withPayload, "payload").Name == "original", "Get returns independent Struct")
+Check(List.Len(Map.Get(withPayload, "payload").Values) == 2, "Get returns independent nested List")
+Var fallback As Payload
+fallback.Name = "fallback"
+Var fallbackCopy As Payload = Map.GetOr(empty, "payload", fallback)
+fallbackCopy.Name = "changed fallback"
+Check(fallback.Name == "fallback", "GetOr copies fallback Struct")
+
+' Numeric key identity follows Numeric equality, including signed zero.
+Var negativeZero As Numeric = Decimal.Round(-0.1, 0)
+Check(negativeZero == 0, "Round produces Numeric negative zero")
+Var zeroMap As Map = Map.Set(empty, 0, "positive zero")
+Check(Map.Has(zeroMap, negativeZero), "Map treats signed zeros as the same key")
+Var zeroUpdated As Map = Map.Set(zeroMap, negativeZero, "negative zero")
+Check(Map.Len(zeroUpdated) == 1, "Set signed-zero key replaces existing entry")
+Check(Map.Get(zeroUpdated, 0) == "negative zero", "Get signed-zero key after replacement")
+
+' Unsupported composite keys must produce a runtime error, not a success value.
+System.SetErrorHandler(CheckCompositeKeyError)
+Var invalid As Map = Map.Set(original, [1, 2], "invalid")
+Console.PrintLine("FAIL: Map.Set accepted a List key")
+System.Exit(1)
