@@ -2,7 +2,11 @@ module plain
 
 go 1.27.3
 
-require modernc.org/sqlite v1.64.0
+require (
+	github.com/goodsign/monday v1.0.3
+	golang.org/x/text v0.44.0
+	modernc.org/sqlite v1.64.0
+)
 
 require (
 	github.com/dustin/go-humanize v1.1.0 // indirect

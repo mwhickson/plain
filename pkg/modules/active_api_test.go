@@ -33,6 +33,7 @@ func TestActiveModuleExportSurface(t *testing.T) {
 		"XML":         {"Decode", "Parse", "Query", "Select", "Serialize", "ToString"},
 		"Debugging":   {"Dump", "Inspect", "SetEnabled", "Trace"},
 		"Log":         {"Debug", "Error", "Info", "SetLevel", "SetOutputFile", "Warn", "Warning"},
+		"Locale":      {"Current", "FormatCurrency", "FormatDate", "FormatNumber", "GetSystemLocale"},
 	}
 	for _, module := range StandardModules() {
 		exports := module.Value.Obj.(map[string]value.Value)

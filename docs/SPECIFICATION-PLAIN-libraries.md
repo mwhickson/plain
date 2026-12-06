@@ -42,7 +42,7 @@ Modules are global Struct namespaces registered at compile time and bound to low
 | Input | Planned | — | Keyboard and pointer input |
 | JSON | Active | 13 | JSON encoding and traversal |
 | Testing | Active | 14 | Script assertions and runtime-fault checks |
-| Locale | Planned | — | Locale-aware presentation |
+| Locale | Active | 20 | Locale-aware presentation |
 | Log | Active | 19 | Structured application logging |
 | Network | Active | 16 | HTTP client |
 | PDF | Planned | — | PDF generation and reading |
@@ -457,17 +457,17 @@ JSON objects map to `Struct`, arrays map to `List`, strings map to `String`, boo
 | `Stringify(value [, options])` | serializable PLAIN value and options | JSON text. |
 
 
-### Locale — Planned
+### Locale — Active, slot 20
 
-Locale-aware formatting and locale discovery. Avoid implicit process-global changes; accept explicit locale identifiers.
+Locale discovery and explicit locale-aware formatting. Locale identifiers are BCP 47 tags; formatting never changes process-global locale settings. `Current` reads `LC_ALL`, `LC_MESSAGES`, then `LANG`, skips `C`/`POSIX`, and falls back to `en-US`. Number formatting accepts Map options `MinimumFractionDigits` and `MaximumFractionDigits` (whole numbers from 0 to 15) and `UseGrouping` (Boolean); defaults are 0, 3, and true. Currency codes are optional ISO 4217 codes, defaulting to the currency inferred from the locale. Dates use Unix-millisecond timestamps, default to the `Medium` style and UTC, and accept Map options `Style` (`Short`, `Medium`, `Long`, `Full`, `DateTime`, or `Time`) and `TimeZone` (IANA zone name). Date styles are available for the supported region-specific locales; unsupported locales and invalid options raise errors.
 
 | Function | Parameters | Returns / behavior |
 |---|---|---|
 | `Current()` | None | See `GetSystemLocale()`. |
-| `FormatCurrency(amount, localeCode [, currencyCode])` | amount, locale, optional currency | Currency string. |
-| `FormatDate(timestamp, localeCode [, options])` | timestamp, locale, optional date/time style | Localized date string. |
-| `FormatNumber(number, localeCode [, options])` | Numeric and locale | Formatted number string. |
-| `GetSystemLocale()` | None | Locale identifier. |
+| `FormatCurrency(amount, localeCode [, currencyCode])` | Numeric amount, BCP 47 locale, optional ISO 4217 currency code | Localized currency string. |
+| `FormatDate(timestamp, localeCode [, options])` | Unix-millisecond timestamp, BCP 47 locale, optional Map options | Localized date/time string. |
+| `FormatNumber(number, localeCode [, options])` | Numeric value, BCP 47 locale, optional Map options | Localized number string. |
+| `GetSystemLocale()` | None | Detected locale identifier or `en-US` fallback. |
 
 ### Log — Active, slot 19
 
@@ -559,7 +559,7 @@ Small script-friendly assertion helpers. A test runner and reporting format may 
 2. **Database — active**: CGo-free SQLite provides `:memory:` and file-backed connections, WAL for files, bound parameters, row Structs, and explicit transactions.
 3. **Network — active**: Request-scoped headers, query, body, timeout, redirect, and TLS options with one consistent response Struct.
 4. **XML — active**: Strict parsing without DTDs or entity resolution, a documented XPath-like query subset, and normalized serialization.
-5. **Debugging and Log — active; Locale — next**: Add explicit-locale presentation after the runtime and application logging support.
+5. **Debugging, Log, and Locale — active**: Runtime diagnostics, structured application logging, and explicit-locale presentation are available.
 6. **Image, Sound, PDF, Canvas, Input, and Forms**: Defer until the process, callback, handle, rendering, and event-lifetime models are settled. These can be split into generation-only or lightweight subsets where useful.
 
 Keep Email as a candidate until credential and delivery policy are specified; keep Email and Security-sensitive capabilities behind explicit configuration.

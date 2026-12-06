@@ -1,0 +1,30 @@
+' Automated contract test for the active Locale standard-library API.
+' Run with: go run ./cmd/plain examples/auto/locale.plain
+
+Var checksPassed As Numeric = 0
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Var systemLocale As String = Locale.GetSystemLocale()
+Check(systemLocale != "", "GetSystemLocale returns a locale")
+Check(Locale.Current() == systemLocale, "Current alias")
+
+Check(Locale.FormatNumber(1234.5, "en-US") == "1,234.5", "English number formatting")
+Var numberOptions As Map = Map.Set(Map.Set(Map.Empty(), "MinimumFractionDigits", 2), "MaximumFractionDigits", 2)
+Var frenchNumber As String = Locale.FormatNumber(1234.5, "fr-FR", numberOptions)
+Check(String.InStr(frenchNumber, "1" + String.Chr(160) + "234,50") > 0, "French separators and precision")
+
+Var currency As String = Locale.FormatCurrency(1234.5, "en-US", "USD")
+Check(String.InStr(currency, "$") > 0 And String.InStr(currency, "1,234.50") > 0, "currency and locale formatting")
+Check(Locale.FormatDate(0, "en-US") == "Jan 01, 1970", "default date style")
+Var dateOptions As Map = Map.Set(Map.Set(Map.Empty(), "Style", "Short"), "TimeZone", "America/Los_Angeles")
+Check(Locale.FormatDate(0, "en-US", dateOptions) == "12/31/69", "explicit date style and time zone")
+
+Console.PrintLine("PASS: Locale (" + String.FromNumeric(checksPassed) + " checks)")
+System.Exit(0)

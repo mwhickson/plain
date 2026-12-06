@@ -31,5 +31,6 @@ func StandardModules() []StandardModule {
 		{Name: "XML", Value: GetXMLModule()},
 		{Name: "Debugging", Value: GetDebuggingModule()},
 		{Name: "Log", Value: GetLogModule()},
+		{Name: "Locale", Value: GetLocaleModule()},
 	}
 }
