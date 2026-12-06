@@ -43,7 +43,7 @@ Modules are global Struct namespaces registered at compile time and bound to low
 | JSON | Active | 13 | JSON encoding and traversal |
 | Testing | Active | 14 | Script assertions and runtime-fault checks |
 | Locale | Planned | — | Locale-aware presentation |
-| Log | Planned | — | Structured application logging |
+| Log | Active | 19 | Structured application logging |
 | Network | Active | 16 | HTTP client |
 | PDF | Planned | — | PDF generation and reading |
 | Sound | Planned | — | Audio playback |
@@ -469,19 +469,19 @@ Locale-aware formatting and locale discovery. Avoid implicit process-global chan
 | `FormatNumber(number, localeCode [, options])` | Numeric and locale | Formatted number string. |
 | `GetSystemLocale()` | None | Locale identifier. |
 
-### Log — Planned
+### Log — Active, slot 19
 
-Structured application logging with severity and optional output destination.
+Structured application logging emits one JSON Lines record per event. Records contain an RFC3339Nano UTC `timestamp`, lowercase `level`, `message`, and a `fields` object. Fields accept a Struct or a Map with String keys and JSON-serializable values. The default threshold is Info; levels are case-insensitive `Debug`, `Info`, `Warn`, and `Error`. Output defaults to stderr. `SetOutputFile` appends to or creates the selected file; an empty path restores stderr. All functions return None.
 
 | Function | Parameters | Returns / behavior |
 |---|---|---|
-| `Debug(message [, fields])` | message and optional structured fields | Emits debug event when level permits. |
-| `Error(message [, fields])` | message and fields | Emits error event. |
-| `Info(message [, fields])` | message and fields | Emits informational event. |
-| `SetLevel(level)` | severity threshold | Sets minimum emitted level. |
-| `SetOutputFile(path)` | destination path | Routes log output to file. |
-| `Warn(message [, fields])` | message and fields | Emits warning event. |
-| `Warning(...)` | message and fields | See `Warn(message [, fields])`. |
+| `Debug(message [, fields])` | String message and optional Struct or Map | Emits debug event when level permits. |
+| `Error(message [, fields])` | String message and optional Struct or Map | Emits error event. |
+| `Info(message [, fields])` | String message and optional Struct or Map | Emits informational event. |
+| `SetLevel(level)` | String severity threshold | Sets minimum emitted level. |
+| `SetOutputFile(path)` | String destination path | Appends log output to file; empty path restores stderr. |
+| `Warn(message [, fields])` | String message and optional Struct or Map | Emits warning event. |
+| `Warning(message [, fields])` | Same as `Warn(...)` | Alias for `Warn(...)`. |
 
 ### Network — Active, slot 16
 
@@ -559,7 +559,7 @@ Small script-friendly assertion helpers. A test runner and reporting format may 
 2. **Database — active**: CGo-free SQLite provides `:memory:` and file-backed connections, WAL for files, bound parameters, row Structs, and explicit transactions.
 3. **Network — active**: Request-scoped headers, query, body, timeout, redirect, and TLS options with one consistent response Struct.
 4. **XML — active**: Strict parsing without DTDs or entity resolution, a documented XPath-like query subset, and normalized serialization.
-5. **Debugging — active; Log and Locale — next**: Debugging is available now. Add application logging and explicit-locale presentation next.
+5. **Debugging and Log — active; Locale — next**: Add explicit-locale presentation after the runtime and application logging support.
 6. **Image, Sound, PDF, Canvas, Input, and Forms**: Defer until the process, callback, handle, rendering, and event-lifetime models are settled. These can be split into generation-only or lightweight subsets where useful.
 
 Keep Email as a candidate until credential and delivery policy are specified; keep Email and Security-sensitive capabilities behind explicit configuration.

@@ -1,0 +1,34 @@
+' Automated contract test for the active Log standard-library API.
+' Run with: go run ./cmd/plain examples/auto/log.plain
+
+Var checksPassed As Numeric = 0
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Var fields As Map = Map.Set(Map.Set(Map.Empty(), "user", "Ada"), "attempt", 3)
+Check(Log.SetLevel("Debug") == None, "SetLevel returns None")
+Check(Log.Debug("diagnostic", fields) == None, "Debug returns None")
+Check(Log.Info("started", fields) == None, "Info returns None")
+Check(Log.SetLevel("Warn") == None, "SetLevel updates threshold")
+Check(Log.Info("filtered") == None, "filtered event returns None")
+Check(Log.Warn("slow") == None, "Warn returns None")
+Check(Log.Warning("alias") == None, "Warning alias returns None")
+Check(Log.Error("failed") == None, "Error returns None")
+
+Var logPath As String = Environment.GetTempDir() + "/plain-log-" + Random.Guid() + ".jsonl"
+Check(Log.SetLevel("Info") == None, "restore Info threshold")
+Check(Log.SetOutputFile(logPath) == None, "SetOutputFile selects destination")
+Check(Log.Info("file event", fields) == None, "Info writes to file")
+Check(Log.SetOutputFile("") == None, "empty path restores stderr")
+Var fileContents As String = File.ReadText(logPath)
+Check(String.InStr(fileContents, "file event") > 0, "file contains emitted record")
+File.Delete(logPath)
+
+Console.PrintLine("PASS: Log (" + String.FromNumeric(checksPassed) + " checks)")
+System.Exit(0)

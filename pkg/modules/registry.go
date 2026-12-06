@@ -30,5 +30,6 @@ func StandardModules() []StandardModule {
 		{Name: "Network", Value: GetNetworkModule()},
 		{Name: "XML", Value: GetXMLModule()},
 		{Name: "Debugging", Value: GetDebuggingModule()},
+		{Name: "Log", Value: GetLogModule()},
 	}
 }

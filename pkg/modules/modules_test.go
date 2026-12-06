@@ -396,7 +396,7 @@ func TestStandardModuleRegistryOrder(t *testing.T) {
 	want := []string{
 		"System", "Console", "List", "String", "Struct", "Math",
 		"Random", "File", "Time", "Decimal", "Environment", "Map", "CSV",
-		"JSON", "Testing", "Database", "Network", "XML", "Debugging",
+		"JSON", "Testing", "Database", "Network", "XML", "Debugging", "Log",
 	}
 	modules := StandardModules()
 	if len(modules) != len(want) {
