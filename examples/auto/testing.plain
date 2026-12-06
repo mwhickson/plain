@@ -1,0 +1,43 @@
+' Automated stress tests for the active Testing standard-library API.
+' Run with: go run ./cmd/plain examples/auto/testing.plain
+
+Var checksPassed As Numeric = 0
+Var expectedError As String = ""
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Function CheckAssertError(errorMessage As String)
+    Check(String.InStr(errorMessage, expectedError) > 0, "assertion handler receives expected failure")
+    Check(String.InStr(errorMessage, "line ") > 0, "assertion handler receives source line")
+    Console.PrintLine("PASS: Testing (" + String.FromNumeric(checksPassed) + " checks)")
+    System.Exit(0)
+End Function
+
+Check(Testing.Assert(True) == True, "Assert accepts true")
+Check(Testing.Equal(42, 42) == True, "Equal Numeric")
+Check(Testing.Equal("Ada", "Ada") == True, "Equal String")
+Check(Testing.Equal([1, "two", True], [1, "two", True]) == True, "Equal List")
+Check(Testing.NotEqual(1, 2) == True, "NotEqual Numeric")
+Check(Testing.NotEqual([1], [2]) == True, "NotEqual List")
+
+Function WillThrow()
+    Math.Sqrt(-1)
+End Function
+
+Function WillNotThrow() As Numeric
+    Return 42
+End Function
+
+Check(Testing.Throws(WillThrow) == True, "Throws detects PLAIN runtime error")
+
+expectedError = "Testing.Throws() failed: action did not throw: quiet action"
+System.SetErrorHandler(CheckAssertError)
+Testing.Throws(WillNotThrow, "quiet action")
+Console.PrintLine("FAIL: Testing.Throws accepted an action that did not throw")
+System.Exit(1)

@@ -40,7 +40,8 @@ Modules are global Struct namespaces registered at compile time and bound to low
 | Forms | Reserved | — | Desktop GUI |
 | Image | Planned | — | Raster image operations |
 | Input | Planned | — | Keyboard and pointer input |
-| JSON | Planned | — | JSON encoding and traversal |
+| JSON | Active | 13 | JSON encoding and traversal |
+| Testing | Active | 14 | Script assertions and runtime-fault checks |
 | Locale | Candidate | — | Locale-aware presentation |
 | Log | Candidate | — | Structured application logging |
 | Network | Planned | — | HTTP requests |
@@ -363,6 +364,8 @@ In-memory delimited text parsing and generation. `Parse` returns row Lists by de
 
 Embedded SQLite access with explicit connection and transaction lifetimes. Parameter binding must be the default for values.
 
+The initial implementation should support `:memory:` and file-backed SQLite databases, bound parameters for text, numeric, boolean, and `None` values, row Structs, transaction handles, and explicit close/commit/rollback operations. It should not infer application types from column declarations; `NULL` maps to `None`, text maps to `String`, integer and real values map to `Numeric`, and blobs need a separate type or deferred unsupported-value contract. SQL errors must include the operation and preserve the underlying SQLite message.
+
 | Function | Parameters | Returns / behavior |
 |---|---|---|
 | `BeginTx(db)` | database handle | Transaction handle. |
@@ -438,7 +441,7 @@ Hardware state polling for games and interactive programs. Define key/button con
 | `MouseX()` | None | See `GetMouseX()`. |
 | `MouseY()` | None | See `GetMouseY()`. |
 
-### JSON — Active
+### JSON — Active, slot 13
 
 JSON parsing, serialization, and path access.
 
@@ -483,6 +486,8 @@ Structured application logging with severity and optional output destination.
 
 HTTP client for API and web requests. Prefer one request API with explicit options, with verb helpers as readable aliases. Define timeouts, TLS validation, redirect, body, and response contracts.
 
+The response should initially be a Struct containing `Status` (Numeric), `StatusText` (String), `Headers` (Map or List of entries), `Body` (String), and `URL` (String). Options should use a Map and include `Headers`, `Body`, `Timeout`, `FollowRedirects`, `TLSVerify`, and `Query`. Verbs should not create hidden global state; callers should pass each request's configuration explicitly.
+
 | Function | Parameters | Returns / behavior |
 |---|---|---|
 | `Delete(url [, options])` | URL and options | DELETE response. |
@@ -518,9 +523,11 @@ Playback of sound effects and basic background tracks.
 | `Stop(sound)` | sound handle | See `StopSound(sound)`. |
 | `StopSound(sound)` | sound handle | Stops playback. |
 
-### Testing — Planned
+### Testing — Active, slot 14
 
 Small script-friendly assertion helpers. A test runner and reporting format may be layered on later.
+
+`Assert`, `Equal`, and `NotEqual` report labeled failures through the existing runtime error mechanism. `Throws` executes a PLAIN zero-argument Function or closure and verifies whether it raises a runtime error. Composite values use the existing deep PLAIN equality behavior. The runner/reporting layer belongs outside the module initially, so `examples/auto/*.plain` remain directly runnable.
 
 | Function | Parameters | Returns / behavior |
 |---|---|---|
@@ -543,6 +550,17 @@ XML parsing and querying with a small node API. Define namespace and external-en
 | `ToString(node [, options])` | node and optional formatting options | XML text. |
 
 ## Cross-module design decisions to settle
+
+### Recommended implementation sequence
+
+1. **Testing**: Add small assertion helpers first. This should reuse PLAIN runtime error handling and value equality, and should be exercised by runnable `examples/auto` scripts.
+2. **Database**: Bring up SQLite with explicit `Open`, `Close`, `Query`, `Execute`, transaction, and parameter-binding contracts. Database handles and transactions should have explicit lifetimes; PLAIN values should only leave the module as copies or immutable row values.
+3. **Network**: Add a small HTTP client after the data and resource contracts are stable. Start with GET, POST, PUT, DELETE, headers, timeout, redirect, TLS, and a common response Struct.
+4. **XML**: Follow JSON with a conservative parser/serializer and no external entities.
+5. **Debugging, Log, and Locale**: Add runtime and application support once Testing and resource-handle conventions are established.
+6. **Image, Sound, PDF, Canvas, Input, and Forms**: Defer until the process, callback, handle, rendering, and event-lifetime models are settled. These can be split into generation-only or lightweight subsets where useful.
+
+Keep Email as a candidate until credential and delivery policy are specified; keep Email and Security-sensitive capabilities behind explicit configuration.
 
 1. Specify `None`, empty List, missing Map key, and parse-failure behavior consistently.
 2. Define numeric edge cases for empty statistical Lists, division by zero, NaN/infinity, and integer conversion.

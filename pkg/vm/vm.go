@@ -19,6 +19,8 @@ type VM struct {
 	frames            []Frame
 	frameIndex        int
 	handlerFrameIndex int // 0-based frame slot of an active error handler, 0 if none
+	stopRunLoop       bool
+	stopFrameIndex    int
 	exitCode          int
 	exited            bool
 }
@@ -37,6 +39,7 @@ func NewVM(chunk *bytecode.Chunk) *VM {
 		vm.globals[byte(slot)] = module.Value
 	}
 	modules.GlobalErrorHandler = value.NewNone()
+	modules.SetTestingActionExecutor(vm.executeTestingAction)
 
 	// Setup root frame for main script
 	vm.frames[0] = Frame{
@@ -45,6 +48,77 @@ func NewVM(chunk *bytecode.Chunk) *VM {
 		basePointer: 0,
 	}
 	return vm
+}
+
+// executeTestingAction runs a zero-argument PLAIN function and reports its raw
+// runtime error to Testing.Throws without invoking the global error handler.
+func (vm *VM) executeTestingAction(action value.Value) (value.Value, error) {
+	var closure *value.ClosureObject
+	switch action.Type {
+	case value.ValClosure:
+		cl, ok := action.Obj.(*value.ClosureObject)
+		if !ok || cl == nil {
+			return value.NewNone(), fmt.Errorf("Testing.Throws() action is malformed")
+		}
+		closure = cl
+	case value.ValFunction:
+		fn, ok := action.Obj.(*value.FunctionObject)
+		if !ok || fn == nil {
+			return value.NewNone(), fmt.Errorf("Testing.Throws() action is malformed")
+		}
+		closure = &value.ClosureObject{Fn: fn, Free: nil}
+	default:
+		return value.NewNone(), fmt.Errorf("Testing.Throws() action must be a Function")
+	}
+	if closure.Fn == nil {
+		return value.NewNone(), fmt.Errorf("Testing.Throws() action has no body")
+	}
+	if closure.Fn.ParamCount != 0 {
+		return value.NewNone(), fmt.Errorf("Testing.Throws() action must accept no arguments")
+	}
+	if vm.frameIndex >= len(vm.frames) {
+		return value.NewNone(), fmt.Errorf("Testing.Throws() call stack overflow")
+	}
+
+	savedIP := vm.ip
+	savedFrameIndex := vm.frameIndex
+	basePtr := len(vm.stack)
+	for i := 0; i < closure.Fn.LocalVarCount; i++ {
+		vm.Push(value.NewNone())
+	}
+
+	vm.stopRunLoop = false
+	vm.stopFrameIndex = savedFrameIndex
+	vm.frames[vm.frameIndex] = Frame{
+		closure:     closure,
+		ip:          closure.Fn.InstructionStartIndex,
+		basePointer: basePtr,
+	}
+	vm.frameIndex++
+	vm.ip = closure.Fn.InstructionStartIndex
+
+	err := vm.runLoop()
+	vm.stopRunLoop = false
+	vm.stopFrameIndex = 0
+	if err != nil {
+		vm.frameIndex = savedFrameIndex
+		vm.ip = savedIP
+		if len(vm.stack) >= basePtr {
+			vm.stack = vm.stack[:basePtr]
+		}
+		return value.NewNone(), err
+	}
+
+	if len(vm.stack) > basePtr {
+		result := vm.stack[len(vm.stack)-1]
+		vm.stack = vm.stack[:basePtr]
+		vm.ip = savedIP
+		vm.frameIndex = savedFrameIndex
+		return cloneValue(result), nil
+	}
+	vm.ip = savedIP
+	vm.frameIndex = savedFrameIndex
+	return value.NewNone(), nil
 }
 
 // Helper to execute a user-defined function/closure error handler
@@ -198,6 +272,10 @@ func (vm *VM) Run() error {
 
 func (vm *VM) runLoop() error {
 	for vm.ip < len(vm.chunk.Code) {
+		if vm.stopRunLoop {
+			vm.stopRunLoop = false
+			return nil
+		}
 		vm.line = vm.chunk.LineAt(vm.ip)
 		op := bytecode.Opcode(vm.chunk.Code[vm.ip])
 		vm.ip++
@@ -797,6 +875,9 @@ func (vm *VM) runLoop() error {
 
 			// Push return value onto the stack
 			vm.Push(retVal)
+			if vm.stopFrameIndex != 0 && vm.frameIndex == vm.stopFrameIndex {
+				vm.stopRunLoop = true
+			}
 
 		case bytecode.OpSetProperty:
 			constIdx, err := vm.readOperand(bytecode.OpSetProperty)
