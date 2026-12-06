@@ -1,0 +1,52 @@
+' Automated contract tests for the active Network standard-library API.
+' Network behavior is exercised against httptest in pkg/modules/network_test.go.
+' Run with: go run ./cmd/plain examples/auto/network.plain
+
+Var checksPassed As Numeric = 0
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Function NonHTTPURL()
+    Network.Get("file:///private/data")
+End Function
+
+Function UnknownOption()
+    Var options As Map = Map.Set(Map.Empty(), "Unknown", True)
+    Network.Get("http://example.test", options)
+End Function
+
+Function FractionalTimeout()
+    Var options As Map = Map.Set(Map.Empty(), "Timeout", 1.5)
+    Network.Get("http://example.test", options)
+End Function
+
+Function InvalidHeader()
+    Var headers As Map = Map.Set(Map.Empty(), "X-Test", "line1" + String.Chr(13) + String.Chr(10) + "Injected: true")
+    Var options As Map = Map.Set(Map.Empty(), "Headers", headers)
+    Network.Get("http://example.test", options)
+End Function
+
+Function EmptyMethod()
+    Network.Request("", "http://example.test")
+End Function
+
+Function ConflictingPostBody()
+    Var options As Map = Map.Set(Map.Empty(), "Body", "option body")
+    Network.Post("http://example.test", "positional body", options)
+End Function
+
+Check(Testing.Throws(NonHTTPURL), "non-HTTP URLs are rejected")
+Check(Testing.Throws(UnknownOption), "unknown options are rejected")
+Check(Testing.Throws(FractionalTimeout), "fractional timeouts are rejected")
+Check(Testing.Throws(InvalidHeader), "header injection is rejected")
+Check(Testing.Throws(EmptyMethod), "empty request method is rejected")
+Check(Testing.Throws(ConflictingPostBody), "conflicting POST bodies are rejected")
+
+Console.PrintLine("PASS: Network (" + String.FromNumeric(checksPassed) + " checks)")
+System.Exit(0)

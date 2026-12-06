@@ -29,6 +29,7 @@ func TestActiveModuleExportSurface(t *testing.T) {
 		"JSON":        {"Decode", "Encode", "GetPath", "Parse", "Stringify"},
 		"Testing":     {"Assert", "Equal", "NotEqual", "Throws"},
 		"Database":    {"BeginTx", "Close", "Commit", "Connect", "Execute", "Open", "Query", "Rollback"},
+		"Network":     {"Delete", "Get", "Post", "Put", "Request"},
 	}
 	for _, module := range StandardModules() {
 		exports := module.Value.Obj.(map[string]value.Value)

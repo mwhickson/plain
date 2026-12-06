@@ -44,7 +44,7 @@ Modules are global Struct namespaces registered at compile time and bound to low
 | Testing | Active | 14 | Script assertions and runtime-fault checks |
 | Locale | Candidate | — | Locale-aware presentation |
 | Log | Candidate | — | Structured application logging |
-| Network | Planned | — | HTTP requests |
+| Network | Active | 16 | HTTP client |
 | PDF | Planned | — | PDF generation and reading |
 | Sound | Planned | — | Audio playback |
 | XML | Planned | — | XML parsing and querying |
@@ -483,20 +483,19 @@ Structured application logging with severity and optional output destination.
 | `Warn(message [, fields])` | message and fields | Emits warning event. |
 | `Warning(...)` | message and fields | See `Warn(message [, fields])`. |
 
-### Network — Planned
+### Network — Active, slot 16
 
-HTTP client for API and web requests. Prefer one request API with explicit options, with verb helpers as readable aliases. Define timeouts, TLS validation, redirect, body, and response contracts.
+HTTP client for API and web requests. Each call creates an independent request from explicit options; there is no mutable global header state.
 
-The response should initially be a Struct containing `Status` (Numeric), `StatusText` (String), `Headers` (Map or List of entries), `Body` (String), and `URL` (String). Options should use a Map and include `Headers`, `Body`, `Timeout`, `FollowRedirects`, `TLSVerify`, and `Query`. Verbs should not create hidden global state; callers should pass each request's configuration explicitly.
+Responses are Structs containing `Status` (Numeric), `StatusText` (String reason phrase), `Headers` (Map from canonical header names to Lists of String values), `Body` (String), and `URL` (final URL after redirects). Non-2xx statuses are responses, not errors. Options are Maps: `Headers` maps String names to String values; `Body` is a String; `Timeout` is a whole number of milliseconds from 1 through 600000 (default 30000); `FollowRedirects` is Boolean (default true, subject to the standard 10-redirect limit); `TLSVerify` is Boolean (default true; false disables certificate verification and should only be used deliberately); `Query` maps String keys to scalar String, Numeric, Boolean, or None values, or Lists of those values. Existing URL query parameters are preserved and option values appended. Only `http` and `https` URLs are accepted. `Post` and `Put` take their body positionally; do not also pass the `Body` option to those helpers.
 
 | Function | Parameters | Returns / behavior |
 |---|---|---|
 | `Delete(url [, options])` | URL and options | DELETE response. |
 | `Get(url [, options])` | URL and options | GET response. |
-| `Post(url, body [, options])` | URL, body, options | POST response. |
-| `Put(url, body [, options])` | URL, body, options | PUT response. |
-| `Request(method, url [, options])` | HTTP method, URL, options (headers/body/timeout) | Response Struct with status, headers, and body. |
-| `SetHeader(key, value)` *(deprecate in favor of request options)* | header pair | Sets default header; scope/lifetime must be defined. |
+| `Post(url, body [, options])` | URL, String body, options | POST response. |
+| `Put(url, body [, options])` | URL, String body, options | PUT response. |
+| `Request(method, url [, options])` | HTTP method, URL, options | Response Struct. |
 
 ### PDF — Planned
 
@@ -556,8 +555,8 @@ XML parsing and querying with a small node API. Define namespace and external-en
 
 1. **Testing — active**: Assertion helpers reuse PLAIN runtime error handling and deep value equality; `examples/auto/testing.plain` exercises them. A separate test runner/reporting layer can follow later.
 2. **Database — active**: CGo-free SQLite provides `:memory:` and file-backed connections, WAL for files, bound parameters, row Structs, and explicit transactions.
-3. **Network — next**: Add a small HTTP client after the data and resource contracts are stable. Start with GET, POST, PUT, DELETE, headers, timeout, redirect, TLS, and a common response Struct.
-4. **XML**: Follow JSON with a conservative parser/serializer and no external entities.
+3. **Network — active**: Request-scoped headers, query, body, timeout, redirect, and TLS options with one consistent response Struct.
+4. **XML — next**: Follow JSON with a conservative parser/serializer and no external entities.
 5. **Debugging, Log, and Locale**: Add runtime and application support once Testing and resource-handle conventions are established.
 6. **Image, Sound, PDF, Canvas, Input, and Forms**: Defer until the process, callback, handle, rendering, and event-lifetime models are settled. These can be split into generation-only or lightweight subsets where useful.
 
