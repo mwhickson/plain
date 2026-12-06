@@ -16,13 +16,13 @@
       "include": "#constants"
     },
     {
+      "include": "#modules"
+    },
+    {
       "include": "#keywords"
     },
     {
       "include": "#types"
-    },
-    {
-      "include": "#modules"
     },
     {
       "include": "#numbers"
@@ -54,13 +54,7 @@
         {
           "name": "string.quoted.double.plain",
           "begin": "\"",
-          "end": "\"",
-          "patterns": [
-            {
-              "name": "constant.character.escape.plain",
-              "match": "\\\\."
-            }
-          ]
+          "end": "\""
         }
       ]
     },
@@ -84,11 +78,11 @@
         },
         {
           "name": "keyword.control.loop.plain",
-          "match": "\\b(?i:For|To|Step|While)\\b"
+          "match": "\\b(?i:For|In|To|Step|While)\\b"
         },
         {
           "name": "keyword.control.flow.plain",
-          "match": "\\b(?i:Return|End|Break)\\b"
+          "match": "\\b(?i:Return|End|Break|Continue)\\b"
         },
         {
           "name": "keyword.declaration.plain",
@@ -104,7 +98,7 @@
       "patterns": [
         {
           "name": "storage.type.primitive.plain",
-          "match": "\\b(?i:Numeric|String|Boolean|List|Struct|Function)\\b"
+          "match": "\\b(?i:Numeric|String|Boolean|List|Map|Struct|Function|Database|Transaction|XMLNode)\\b"
         }
       ]
     },
@@ -112,7 +106,7 @@
       "patterns": [
         {
           "name": "support.class.module.plain",
-          "match": "\\b(?i:Console|System|List|String|Struct|Math|Random|File|Time|Decimal|Environment)\\b(?=\\s*\\.)"
+          "match": "\\b(?i:System|Console|List|String|Struct|Math|Random|File|Time|Decimal|Environment|Map|CSV|JSON|Testing|Database|Network|XML|Debugging|Log|Locale)\\b(?=\\s*\\.)"
         }
       ]
     },

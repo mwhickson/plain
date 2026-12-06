@@ -29,6 +29,7 @@ PLAIN features a small, opinionated set of primitive and composite types:
 | `Map` | Immutable key-value collection with insertion order | Ordered map |
 | `Struct` | Heterogeneous key-value record and data container | Map / Named record |
 | `Function` | First-class executable blocks, closures, and native builtins | Function / Closure pointer |
+| `Database`, `Transaction`, `XMLNode` | Opaque handles returned by the Database and XML modules | Native resource/document handles |
 
 ### 2.1 Mutability and Declarations
 Variables are explicitly bound using `Var` (mutable) or `Const` (immutable). Assigning
@@ -61,6 +62,7 @@ Var currentRoom As Room
 - Keywords are case-insensitive (e.g., `Function`, `function`, and `FUNCTION` are equivalent), though **PascalCase** is idiomatic.
 - Statements are line-delimited (newline character). A trailing backslash (`\`) joins the next physical line to the current logical line. Multiple statements per logical line are not permitted.
 - **Comments:** Single-quote characters (`'`) denote single-line comments extending to the end of the line.
+- **Strings:** Double-quoted strings end at the next double quote; backslashes have no escape semantics. Use `String.Chr(34)` to construct an embedded quote.
 
 ### 3.2 Functions
 Functions are the sole executable block unit (there are no separate `Sub` or `Procedure` keywords). 
@@ -208,13 +210,14 @@ ParameterList    = Parameter { "," Parameter } ;
 Parameter        = Identifier "As" TypeName ;
 
 (* Control Flow *)
-IfStmt           = "If" Expression "Then" { Statement }
-                   { "ElseIf" Expression "Then" { Statement } }
+IfStmt           = "If" Condition "Then" { Statement }
+                   { "ElseIf" Condition "Then" { Statement } }
                    [ "Else" { Statement } ]
                    "End" "If" ;
+Condition        = Expression | Expression "=" Expression ;
 
 ForStmt          = "For" ( RangeLoop | IterLoop ) { Statement } "End" "For" ;
-RangeLoop        = Identifier "As" TypeName "=" Expression "To" Expression [ "Step" Expression ] ;
+RangeLoop        = Identifier "As" "Numeric" "=" Expression "To" Expression [ "Step" Expression ] ;
 IterLoop         = Identifier [ "," Identifier ] "In" Expression ;
 WhileStmt        = "While" Expression { Statement } "End" "While" ;
 BreakStmt        = "Break" ;
@@ -230,7 +233,8 @@ ReturnStmt       = "Return" [ Expression ] ;
 ExpressionStmt   = Expression ;
 
 (* Types & Expressions *)
-TypeName         = "String" | "Numeric" | "Boolean" | "List" | "Struct" | "Function" | Identifier ;
+TypeName         = "String" | "Numeric" | "Boolean" | "List" | "Map" | "Struct" | "Function"
+                 | "Database" | "Transaction" | "XMLNode" | Identifier ;
 ExpressionList   = Expression { "," Expression } ;
 Expression       = LogicalOr ;
 LogicalOr        = LogicalAnd { "Or" LogicalAnd } ;
@@ -238,8 +242,8 @@ LogicalAnd       = Equality { "And" Equality } ;
 Equality         = Relational { ( "==" | "!=" ) Relational } ;
 Relational       = Additive { ( "<" | "<=" | ">" | ">=" ) Additive } ;
 Additive         = Multiplicative { ( "+" | "-" ) Multiplicative } ;
-Multiplicative   = Unary { ( "*" | "/" | "%" ) Unary } ;
-Unary            = [ "-" | "Not" ] Primary ;
+Multiplicative   = Unary { ( "*" | "/" ) Unary } ;
+Unary            = [ "-" ] Primary ;
 Primary          = Literal 
                  | Identifier 
                  | CallOrAccess 
@@ -249,7 +253,7 @@ CallOrAccess     = Primary ( "(" [ ExpressionList ] ")" | "." Identifier | "[" E
 
 Literal          = NumericLiteral | StringLiteral | BooleanLiteral | ListLiteral | "None" ;
 NumericLiteral   = digit { digit } [ "." digit { digit } ] ;
-StringLiteral    = '"' { string_char } '"' ;
+StringLiteral    = '"' { any_character_except_double_quote } '"' ;
 BooleanLiteral   = "True" | "False" ;
 ListLiteral      = "[" [ ListElements ] "]" ;
 ListElements     = Expression { "," Expression } [ "," ] ;
@@ -258,14 +262,15 @@ Identifier       = letter { letter | digit | "_" } ;
 ```
 
 Within `If` and `ElseIf` conditions, `=` may be used in place of `==` for
-equality. `And` has higher precedence than `Or`.
+equality. `And` has higher precedence than `Or`. String literals do not process
+escape sequences, and may contain newlines before their closing quote.
 
 ---
 
 ## 5. Execution Model & Interactive Tooling
 
 1. **Compilation Strategy:** Source code is parsed into an Abstract Syntax Tree (AST) and compiled into compact PLAIN Bytecode (`.pbc`). Top-level functions are initialized before executable top-level statements, so functions can be called before their declarations.
-2. **Virtual Machine (VM):** The bytecode is executed by a lightweight stack-based VM written in Go. Standard library modules are pre-seeded into global slots as native struct namespaces. Slots `0` through `10` hold the registered modules; slots `11` through `29` are reserved, and user globals begin at slot `30`.
+2. **Virtual Machine (VM):** The bytecode is executed by a lightweight stack-based VM written in Go. Standard library modules are pre-seeded into global slots as native struct namespaces. The 21 registered modules occupy slots `0` through `20`; slots `21` through `29` are reserved, and user globals begin at slot `30`.
 3. **Runtime Error Interception:** Scripts may register a callback via `System.SetErrorHandler(fn)` to intercept and recover from VM runtime errors. `System.Exit(code)` stops execution and makes the command-line runner exit with that status; exit requests are not runtime errors and are not passed to the handler.
 4. **Interactive REPL:** Supports dual execution modes:
    - **Program Mode (Default):** Silently syntax-checks entered statements and buffers them into an in-memory program listing (`list`, `edit`, `save`, `load`, `run`).

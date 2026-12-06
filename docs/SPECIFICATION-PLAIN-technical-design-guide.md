@@ -40,8 +40,8 @@ The architecture prioritizes **transparency, low implementation overhead, and mo
 ## 2. Frontend Pipeline: Lexing & Parsing
 
 ### 2.1 Lexical Analysis (`pkg/parser/lexer.go`, `pkg/token/token.go`)
-The lexer performs single-pass UTF-8 scanning to produce tokens with line/column metadata:
-- **Case-Insensitive Keywords:** The implemented keywords (`And`, `As`, `Break`, `Case`, `Const`, `Else`, `ElseIf`, `End`, `False`, `For`, `Function`, `If`, `None`, `Numeric`, `Or`, `Return`, `Select`, `Step`, `Struct`, `Then`, `To`, `True`, `Var`, `While`) are matched case-insensitively during lookup, while PascalCase is preserved as the canonical style.
+The lexer performs a single-pass scan of source bytes and records 1-based line numbers on tokens:
+- **Case-Insensitive Keywords:** The implemented keywords (`And`, `As`, `Break`, `Case`, `Const`, `Continue`, `Else`, `ElseIf`, `End`, `False`, `For`, `Function`, `If`, `In`, `None`, `Numeric`, `Or`, `Return`, `Select`, `Step`, `Struct`, `Then`, `To`, `True`, `Var`, `While`) are matched case-insensitively during lookup, while PascalCase is preserved as the canonical style.
 - **Line Comments:** Single-quote (`'`) characters initiate line comments; the lexer consumes all characters until the next newline (`\n`) or `EOF`.
 - **Identifier Flexibility:** Standard library module names and method names are lexed as standard `IDENT` tokens rather than reserved keywords, allowing clean dot-notation property resolution without grammar pollution.
 
@@ -58,14 +58,14 @@ PLAIN uses a Top-Down Operator Precedence (Pratt) parser to resolve expressions 
 
 ## 3. Compiler & Symbol Resolution (`pkg/compiler`)
 
-The compiler walks the AST in a single pass, emitting 1-byte opcodes and little-endian 16-bit jump offsets into a `bytecode.Chunk`.
+The compiler pre-scans top-level functions, then walks the AST to emit 1-byte opcodes and little-endian 16-bit jump offsets into a `bytecode.Chunk`.
 
 ### 3.1 Two-Pass Top-Level Function Pre-Scan
 When compiling an `*ast.Program` node, the compiler performs a lightweight pre-scan of all top-level `*ast.FunctionStatement` nodes before emitting code. This registers every global function symbol in the root `SymbolTable` up front, enabling **mutual recursion** and forward function calls without requiring header declarations.
 
 ### 3.2 Hierarchical Symbol Tables & Closures (`symbol.go`)
 Scoping is managed via linked `SymbolTable` instances:
-1. **Global Scope (`GlobalScope`):** Top-level variables, functions, and pre-registered standard modules (`0..29`, with slots below `30` reserved for standard-library modules). Accessed via `OpLoadVar` / `OpStoreVar`.
+1. **Global Scope (`GlobalScope`):** Top-level variables, functions, and pre-registered standard modules. Slots `0..29` are reserved for standard-library modules; the 21 registered modules occupy `0..20`. Accessed via `OpLoadVar` / `OpStoreVar`.
 2. **Local Scope (`LocalScope`):** Function receivers, parameters, and local variables indexed relative to the active frame's `basePointer`. Accessed via `OpLoadLocal` / `OpStoreLocal`.
 3. **Enclosed / Free Scope (`FreeScope`):** When an inner function references a variable defined in an outer function's `LocalScope`, `Resolve()` automatically promotes the symbol into the inner table's `FreeSymbols` list and emits `OpClosure` with upvalue capture instructions (`OpLoadFree`).
 
@@ -81,7 +81,7 @@ Compiler and parser errors carry the 1-based source line from the token or AST n
 
 To avoid complex FFI bindings or dynamic linker overhead, PLAIN implements standard library modules as native `ValStruct` maps populated with `ValBuiltin` functions:
 
-1. **Compiler Pre-Registration:** During `compiler.New()`, module names are registered into the global symbol table before user code is compiled, using the ordered `modules.StandardModules()` registry. The current modules occupy slots `0..12`; the remaining reserved standard-library slots run through `29`.
+1. **Compiler Pre-Registration:** During `compiler.New()`, module names are registered into the global symbol table before user code is compiled, using the ordered `modules.StandardModules()` registry. The 21 current modules occupy slots `0..20`; slots `21..29` remain reserved for standard-library expansion.
 2. **VM Slot Seeding:** During `vm.NewVM()`, the VM instantiates the same registry and binds each module to its corresponding index in `vm.globals`. User globals start at slot `30`.
 3. **Uniform Invocation:** Because modules are standard `ValStruct` values holding `ValBuiltin` entries, calling `Console.Print("Hi")` compiles to standard `OpLoadVar 1` $\rightarrow$ `OpGetProperty "Print"` $\rightarrow$ `OpPushConst "Hi"` $\rightarrow$ `OpCall 1`. No special bytecode instructions are needed for standard library calls.
 

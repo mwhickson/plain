@@ -20,314 +20,38 @@ Modules are global Struct namespaces registered at compile time and bound to low
 
 | Module | Status | Slot | Role |
 |---|---|---:|---|
-| System | Active | 0 | Process, execution, error handling |
-| Console | Active | 1 | Terminal input and output |
-| List | Active | 2 | Ordered immutable collections |
-| String | Active | 3 | Text and conversion |
-| Struct | Active | 4 | Record reflection and conversion |
-| Math | Active | 5 | Numeric and statistical operations |
-| Random | Active | 6 | Pseudorandom values |
-| File | Active | 7 | Whole-file text and byte I/O |
-| Time | Active | 8 | Timestamps, formatting, delays |
-| Decimal | Active | 9 | Decimal rounding and formatting |
-| Environment | Active | 10 | Process environment and paths |
-| Map | Active | 11 | Ordered immutable key-value collections |
 | Canvas | Reserved | — | 2D drawing |
+| Console | Active | 1 | Terminal input and output |
 | CSV | Active | 12 | Delimited tabular data |
 | Database | Active | 15 | Embedded SQLite persistence |
 | Debugging | Active | 18 | Runtime inspection |
+| Decimal | Active | 9 | Decimal rounding and formatting |
 | Email | Candidate | — | SMTP messaging |
+| Environment | Active | 10 | Process environment and paths |
+| File | Active | 7 | Whole-file text and byte I/O |
 | Forms | Reserved | — | Desktop GUI |
 | Image | Planned | — | Raster image operations |
 | Input | Planned | — | Keyboard and pointer input |
 | JSON | Active | 13 | JSON encoding and traversal |
-| Testing | Active | 14 | Script assertions and runtime-fault checks |
+| List | Active | 2 | Ordered immutable collections |
 | Locale | Active | 20 | Locale-aware presentation |
 | Log | Active | 19 | Structured application logging |
+| Map | Active | 11 | Ordered immutable key-value collections |
+| Math | Active | 5 | Numeric and statistical operations |
 | Network | Active | 16 | HTTP client |
 | PDF | Planned | — | PDF generation and reading |
+| Random | Active | 6 | Pseudorandom values |
 | Sound | Planned | — | Audio playback |
+| String | Active | 3 | Text and conversion |
+| Struct | Active | 4 | Record reflection and conversion |
+| System | Active | 0 | Process, execution, error handling |
+| Testing | Active | 14 | Script assertions and runtime-fault checks |
+| Time | Active | 8 | Timestamps, formatting, delays |
 | XML | Active | 17 | XML parsing, querying, serialization |
 
-## Active modules
+## Modules
 
-### System — Active, slot 0
-
-Process control and runtime error interception.
-
-| Function | Parameters | Returns / behavior |
-|---|---|---|
-| `Exec(command, args...)` *(Proposed)* | command and zero or more string arguments | Process result; exact result shape and security policy to be specified. |
-| `Exit(code)` | `code`: numeric process status | Stops script execution; CLI runner exits with this status. Not passed to the runtime error handler. |
-| `GetPID()` *(Proposed)* | None | Current process identifier as Numeric. |
-| `SetErrorHandler(handlerFn)` | `handlerFn`: function or closure | Registers the global callback for VM runtime faults. |
-| `Sleep(milliseconds)` *(Proposed)* | non-negative duration | Suspends execution. See `Time.Sleep`. |
-| `Spawn(command, args...)` *(Proposed)* | command and arguments | Process handle or identifier; lifecycle API to be specified. |
-
-
-### Console — Active, slot 1
-
-Terminal input, output, cursor, and text color. `Clear` is the readable name for classic `Cls`.
-
-| Function | Parameters | Returns / behavior |
-|---|---|---|
-| `Clear()` | None | Clears terminal and resets cursor position. |
-| `Cls()` | None | See `Clear()`. |
-| `CursorTo(row, col)` *(Proposed)* | 1-based row and column | Moves the terminal cursor. |
-| `HideCursor()` *(Proposed)* | None | Hides terminal cursor. |
-| `Input(prompt)` | `prompt`: text to display | Reads and returns one line from standard input. |
-| `Print(text)` | value to display | Writes text without a newline. |
-| `PrintLine(text)` | value to display | Writes text followed by a newline. |
-| `ResetColor()` *(Proposed)* | None | Restores terminal default colors. |
-| `SetColor(foreground, background)` *(Proposed)* | color names or supported color values | Sets text and background colors. Accepted color representation to be specified. |
-| `ShowCursor()` *(Proposed)* | None | Shows terminal cursor. |
-| `WriteLine(text)` | value to display | See `PrintLine(text)`. |
-
-
-### List — Active, slot 2
-
-Immutable operations on ordered Lists. Items are indexed from `1` through `List.Len(list)`.
-
-| Function | Parameters | Returns / behavior |
-|---|---|---|
-| `Append(list, value)` | List and value | Copy with value appended. |
-| `Clone(list)` | List | Deep value copy. |
-| `Concat(list1, list2)` | Two Lists | New List containing both in order. |
-| `Contains(list, value)` | List and value | Boolean indicating whether value occurs using PLAIN equality semantics. |
-| `Count(list)` | List | See `Len(list)`. |
-| `Delete(list, index)` | List; valid 1-based whole-number index | Copy with indexed item removed. |
-| `Empty()` | None | Empty List. |
-| `Find(list, value)` | List and supported scalar value | 1-based index of first match, or `0` if absent. Currently intended for Numeric and String elements. |
-| `First(list [, default])` | List; optional fallback | First item; fallback or `None` when empty. |
-| `Last(list [, default])` | List; optional fallback | Last item; fallback or `None` when empty. |
-| `Len(list)` | List | Number of items. |
-| `Reverse(list)` | List | Reversed copy. |
-| `Skip(list, n)` | List and non-negative count | Copy after skipping up to the first `n` items. |
-| `Slice(list, start [, length])` | List, 1-based start, optional length | Copy of requested range. Boundary behavior to be specified consistently. |
-| `Sort(list)` | List of comparable scalar values | Sorted ascending copy. |
-| `SortAsc(list)` | List of comparable scalar values | See `Sort(list)`. |
-| `SortBy(list, fieldName [, direction])` | List of Structs, field name, optional `"Asc"`/`"Desc"` | Copy sorted by named field. |
-| `SortDesc(list)` | List of comparable scalar values | Sorted descending copy. |
-| `Take(list, n)` | List and non-negative count | Copy containing up to the first `n` items. |
-| `Update(list, index, value)` | List, valid 1-based index, replacement | Copy with indexed item replaced. |
-
-
-### String — Active, slot 3
-
-Unicode-aware text operations. Position arguments are 1-based code-point positions. Number formatting details should be shared with `Decimal` where applicable.
-
-| Function | Parameters | Returns / behavior |
-|---|---|---|
-| `Bin(number)` | number | Binary representation string. |
-| `Chr(code)` | valid Unicode code point | One-code-point string. |
-| `Code(text)` | exactly one-code-point string | Numeric Unicode code point. |
-| `Escape(text)` | text | JavaScript/JSON-compatible escaped string content; whether surrounding quotes are included must be specified. |
-| `FromNumeric(number)` | Numeric value | Decimal representation. |
-| `Hex(number)` | number | Hexadecimal representation string. |
-| `IndexOf(...)` | text, search text, optional 1-based start | See `InStr(text, find [, start])`. |
-| `InStr(text, find [, start])` | text, search text, optional 1-based start | 1-based match position; `0` if not found. |
-| `IsNumeric(text)` | text | True if trimmed input parses as finite Numeric. |
-| `Join(list, delimiter)` | List and delimiter | String joining string representations of items. |
-| `LCase(text)` | text | See `Lower(text)`. |
-| `Left(text, count)` | text and non-negative count | Up to `count` code points from the left. |
-| `Len(text)` | text | Unicode code-point count. |
-| `Length(text)` | text | See `Len(text)`. |
-| `Lower(text)` | text | Lowercase text. |
-| `LTrim(text)` | text | See `TrimLeft(text)`. |
-| `Mid(text, start [, length])` | text, 1-based start, optional non-negative length | Substring beginning at `start`. |
-| `Oct(number)` | number | Octal representation string. |
-| `Pad(text, length)` | text and target code-point length | Centers with whitespace; extra pad goes to the right. Unchanged if already long enough. |
-| `PadLeft(text, length)` | text and target length | Adds leading whitespace to target length. |
-| `PadRight(text, length)` | text and target length | Adds trailing whitespace to target length. |
-| `ParseNumeric(text)` | text | Parsed Numeric; runtime error if invalid. |
-| `Quote(text [, quoteChar [, quoteChar2]])` | text; optional opening and closing delimiter | Wraps text; default delimiter is `"`. Does not imply escaping. |
-| `Repeat(text, count)` | text and non-negative whole count | Repeated string. |
-| `Replace(text, target, replacement)` | text and two strings | Text with all occurrences replaced. |
-| `Reverse(text)` | text | Reversed code-point sequence. |
-| `Right(text, count)` | text and non-negative count | Up to `count` code points from the right. |
-| `RTrim(text)` | text | See `TrimRight(text)`. |
-| `Split(text, delimiter)` | text and delimiter | List of substrings. Empty-delimiter behavior to be specified. |
-| `Str(number)` | Numeric value | See `FromNumeric(number)`. |
-| `ToNumber(text)` | text | See `ParseNumeric(text)`. |
-| `ToNumeric(text)` | text | Numeric or `0` if invalid; compatibility function. Prefer explicit parse functions. |
-| `Trim(text)` | text | Removes leading and trailing whitespace. |
-| `TrimLeft(text)` | text | Removes leading whitespace. |
-| `TrimRight(text)` | text | Removes trailing whitespace. |
-| `TryToNumeric(text)` | text | Struct `{Ok As Boolean, Value As Numeric}`; invalid input has `Ok = False`. |
-| `UCase(text)` | text | See `Upper(text)`. |
-| `Upper(text)` | text | Uppercase text. |
-
-
-### Struct — Active, slot 4
-
-Reflection and conversion for Struct values. Struct field order is not guaranteed unless explicitly stated.
-
-| Function | Parameters | Returns / behavior |
-|---|---|---|
-| `Clone(structValue)` | Struct | Deep value copy. |
-| `ContainsKey(...)` | Struct and string key | See `HasKey(structValue, keyName)`. |
-| `HasKey(structValue, keyName)` | Struct and string key | Boolean indicating whether field exists. |
-| `Keys(structValue)` | Struct | List of field names in lexicographic order. |
-| `ToMap(structValue)` | Struct | Map containing its fields and values. |
-
-
-### Math — Active, slot 5
-
-Common Numeric operations. Trigonometric functions use radians. List-statistics functions accept a List of Numeric values. Empty-list and non-finite-value policies should be defined uniformly before implementation.
-
-| Function | Parameters | Returns / behavior |
-|---|---|---|
-| `Abs(n)` | Numeric | Absolute value. |
-| `ACos(n)` | Numeric | Inverse cosine in radians; domain errors as appropriate. |
-| `Annuity(rate, periods)` | decimal rate and period count | Annuity factor/result; specify payment timing and zero-rate behavior. |
-| `ASin(n)` | Numeric | Inverse sine in radians; domain errors as appropriate. |
-| `ATan(n)` | Numeric | Inverse tangent in radians. |
-| `Average(numbers)` | List of Numeric | See `Mean(numbers)`. |
-| `Ceil(n)` | Numeric | Smallest integer greater than or equal to `n`. |
-| `Cos(n)` | Angle in radians | Cosine. |
-| `Deg(radians)` | Radians | Degrees. |
-| `E()` | None | Euler's number. |
-| `Floor(n)` | Numeric | Largest integer less than or equal to `n`. |
-| `HCos(n)` | Numeric | Hyperbolic cosine. |
-| `HSin(n)` | Numeric | Hyperbolic sine. |
-| `HTan(n)` | Numeric | Hyperbolic tangent. |
-| `Ln(n)` | Positive Numeric | See `LogN(n)`. |
-| `Log(n)` | Positive Numeric | Base-10 logarithm. |
-| `LogN(n)` | Positive Numeric | Natural logarithm. |
-| `Max(numbers)` | List of Numeric | Maximum value. |
-| `Mean(numbers)` | List of Numeric | Arithmetic mean. |
-| `Median(numbers)` | List of Numeric | Median; for even count, arithmetic mean of the middle pair. |
-| `Min(numbers)` | List of Numeric | Minimum value. |
-| `Mod(a, b)` | Numeric operands | Modulo result using a documented sign convention. |
-| `Mode(numbers)` | List of Numeric | Most frequent value; tie and no-repeated-value behavior to be specified. |
-| `Pi()` | None | Pi constant (document actual precision contract). |
-| `Pow(base, exponent)` | Numeric base and exponent | Base raised to exponent. |
-| `Power(...)` | Numeric base and exponent | See `Pow(base, exponent)`. |
-| `PVal(rate, cashFlows)` | decimal rate and List of Numeric cash flows | Present value of cash flows; first flow timing to be specified. |
-| `Rad(degrees)` | Degrees | Radians. |
-| `Range(numbers)` | List of Numeric | Maximum minus minimum. |
-| `Rem(a, b)` | Numeric operands | Remainder operation; distinguish sign behavior from `Mod`. |
-| `Round(n [, decimals])` | Numeric; optional decimal places | Rounded Numeric; default places and tie-breaking policy to match `Decimal.Round`. |
-| `Sign(n)` | Numeric | `-1`, `0`, or `1`. |
-| `Sin(n)` | Angle in radians | Sine. |
-| `Sqrt(n)` | Numeric | Square root; negative input error policy to be specified. |
-| `SquareRoot(n)` | Numeric | See `Sqrt(n)`. |
-| `StandardDeviation(numbers)` | List of Numeric | See `StdDev(numbers)`. |
-| `StdDev(numbers)` | List of Numeric | Square root of variance, under the same population/sample convention. |
-| `Sum(numbers)` | List of Numeric | Sum. |
-| `Tan(n)` | Angle in radians | Tangent. |
-| `ToDegrees(...)` | Radians | See `Deg(radians)`. |
-| `ToRadians(...)` | Degrees | See `Rad(degrees)`. |
-| `Var(numbers)` | List of Numeric | Variance; population versus sample definition must be chosen and documented. |
-| `Variance(numbers)` | List of Numeric | See `Var(numbers)`. |
-
-
-### Random — Active, slot 6
-
-Pseudorandom values and selection. `Seed` resets the shared generator; deterministic sequences are useful for repeatable scripts, not cryptographic security.
-
-| Function | Parameters | Returns / behavior |
-|---|---|---|
-| `Chance(percentage)` | Numeric from `0` to `100` | Boolean with the supplied probability. |
-| `Choice(list)` | List | Random element, or `None` for empty List. |
-| `Float()` | None | Numeric in `[0, 1)`. |
-| `Guid()` | None | Random hexadecimal GUID string with separators. UUID version/variant contract to be stated. |
-| `Int(min, max)` | Numeric whole-number inclusive bounds | Random integer in inclusive range; reversed bounds are accepted. |
-| `Seed(number)` | finite signed 64-bit integer | Resets shared generator; returns `None`. |
-| `Shuffle(list)` | List | Shuffled copy. |
-| `UUID()` | None | See `Guid()`. |
-
-
-### File — Active, slot 7
-
-Synchronous whole-file text and byte operations. Errors should include the relevant path and operation.
-
-| Function | Parameters | Returns / behavior |
-|---|---|---|
-| `AppendText(path, content)` | path and String | Appends, creating file if needed; returns `None`. |
-| `Copy(path, copyPath)` | source and destination paths | Copies file; returns `None`. |
-| `Delete(path)` | path string | Deletes file; returns `None`. |
-| `Exists(path)` | path string | Boolean; reports errors other than not-found. |
-| `Length(path)` | path string | File size in bytes. |
-| `Move(path, newPath)` | source and destination paths | Moves file; returns `None`. |
-| `ReadBytes(path)` | path string | List of byte values `0..255`. |
-| `ReadLines(path [, lineSeparator])` | path; optional separator, default `Environment.NewLine()` | List of lines with separators removed. |
-| `ReadText(path)` | path string | Entire file as String. |
-| `Remove(path)` | path string | See `Delete(path)`. |
-| `Size(path)` | path string | See `Length(path)`. |
-| `WriteBytes(path, byteValues)` | path and List of whole numbers `0..255` | Creates/replaces file; returns `None`. |
-| `WriteText(path, content)` | path and String | Creates or replaces file; returns `None`. |
-
-
-### Time — Active, slot 8
-
-Unix-millisecond timestamps and delays. Timestamps are Numeric milliseconds since Unix epoch.
-
-| Function | Parameters | Returns / behavior |
-|---|---|---|
-| `Delay(...)` | non-negative duration | See `Sleep(milliseconds)`. |
-| `Format(timestamp)` | Unix-millisecond timestamp | `YYYY-MM-DD HH:MM:SS` text; timezone is host local time unless specified. |
-| `FormatDateTime(...)` | Unix-millisecond timestamp | See `Format(timestamp)`. |
-| `Now()` | None | Current Unix timestamp in milliseconds. |
-| `Sleep(milliseconds)` | non-negative duration | Suspends execution; returns `None`. |
-| `Timestamp()` | None | See `Now()`. |
-
-
-### Decimal — Active, slot 9
-
-Rounding and fixed-place text formatting for Numeric values. Values remain IEEE 754 `float64`; this is not fixed-point arithmetic.
-
-| Function | Parameters | Returns / behavior |
-|---|---|---|
-| `Format(value, places)` | Numeric and integer places from `0` through `1000` | String with exactly the requested digits after decimal point. |
-| `Round(value, places)` | Numeric and integer places from `-308` through `308` | Rounded Numeric; negative places round tens, hundreds, and so on. |
-
-
-### Environment — Active, slot 10
-
-Operating system and process environment information.
-
-| Function | Parameters | Returns / behavior |
-|---|---|---|
-| `Architecture()` | None | See `GetArch()`. |
-| `GetArch()` | None | Process architecture. |
-| `GetEnv(name)` | variable name | Environment variable value, or an empty String when the variable is missing. |
-| `GetHomeDir()` | None | User home directory. |
-| `GetPlatform()` | None | Operating system name. |
-| `GetScriptDir()` | None | Active script directory, or working directory if script path unset. |
-| `GetTempDir()` | None | System temporary directory. |
-| `HomeDir()` | None | See `GetHomeDir()`. |
-| `NewLine()` | None | Platform newline sequence. |
-| `OS()` | None | See `GetPlatform()`. |
-| `ScriptDir()` | None | See `GetScriptDir()`. |
-| `SetEnv(name, value)` | variable name and value | Sets process environment variable; returns `None` or error. |
-| `TempDir()` | None | See `GetTempDir()`. |
-
-
-### Map — Active, slot 11
-
-Immutable key-value collections. Supported keys are String, Numeric, and Boolean; composite keys are rejected. Entry order is insertion order.
-
-| Function | Parameters | Returns / behavior |
-|---|---|---|
-| `ContainsKey(...)` | Map and supported key | See `Has(map, key)`. |
-| `Count(map)` | Map | See `Len(map)`. |
-| `Delete(...)` | Map and key | See `Remove(map, key)`. |
-| `Empty()` | None | Empty Map. |
-| `Entries(map)` | Map | List of Structs with `Key` and `Value`, in insertion order. |
-| `Get(map, key)` | Map and key | Value, or `None` if missing. |
-| `GetOr(map, key, defaultValue)` | Map, key, fallback | Value or fallback. |
-| `Has(map, key)` | Map and supported key | Boolean indicating key presence. |
-| `Keys(map)` | Map | List of keys in insertion order. |
-| `Len(map)` | Map | Number of entries. |
-| `Remove(map, key)` | Map and key | New Map without key. |
-| `Set(map, key, value)` | Map, key, value | New Map with key set. |
-| `Values(map)` | Map | List of values in insertion order. |
-
-
-## Additional modules
-
-These modules extend the active core. Their headings identify active additions, planned work, candidates, and reserved APIs. Resource lifetimes, error behavior, security, and platform constraints still need to be specified where the implementation remains planned.
+Modules are listed alphabetically; each heading identifies its implementation status and registry slot.
 
 ### Canvas — Reserved
 
@@ -347,6 +71,24 @@ Lightweight 2D drawing for games and visual output. Concise graphics names remai
 | `Point(x, y, color)` | coordinate and color | Sets one pixel. |
 | `SetPixel(...)` | coordinate and color | See `Point(x, y, color)`. |
 
+### Console — Active, slot 1
+
+Terminal input, output, cursor, and text color. `Clear` is the readable name for classic `Cls`.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Clear()` | None | Clears terminal and resets cursor position. |
+| `Cls()` | None | See `Clear()`. |
+| `CursorTo(row, col)` *(Proposed)* | 1-based row and column | Moves the terminal cursor. |
+| `HideCursor()` *(Proposed)* | None | Hides terminal cursor. |
+| `Input(prompt)` | `prompt`: text to display | Reads and returns one line from standard input. |
+| `Print(text)` | value to display | Writes text without a newline. |
+| `PrintLine(text)` | value to display | Writes text followed by a newline. |
+| `ResetColor()` *(Proposed)* | None | Restores terminal default colors. |
+| `SetColor(foreground, background)` *(Proposed)* | color names or supported color values | Sets text and background colors. Accepted color representation to be specified. |
+| `ShowCursor()` *(Proposed)* | None | Shows terminal cursor. |
+| `WriteLine(text)` | value to display | See `PrintLine(text)`. |
+
 ### CSV — Active, slot 12
 
 In-memory delimited text parsing and generation. `Parse` returns row Lists by default, or row Structs when `Header` is true; parsed fields are always Strings, with no type inference. `Stringify` accepts homogeneous row Lists or Structs. Struct fields are written in sorted key order for deterministic output; setting `Header` writes those field names as the first record. Options are a Map with optional `Delimiter` (one non-quote, non-line-break character) and `Header` (Boolean). Unknown options and invalid option types are errors. Parsing uses strict CSV quoting, ignores blank lines, preserves uneven rows without headers, and requires every data row to match the header width when headers are enabled. Empty or duplicate headers are errors. Stringify writes LF record endings, serializes `None` as an empty field, and accepts only scalar field values.
@@ -357,7 +99,6 @@ In-memory delimited text parsing and generation. `Parse` returns row Lists by de
 | `Read(text [, options])` | CSV text and optional Map options | See `Parse(text [, options])`. |
 | `Stringify(rows [, options])` | List of row Lists or Structs and optional Map options | CSV text. Struct rows require identical field sets; `Header` emits sorted field names. |
 | `Write(rows [, options])` | List of row Lists or Structs and optional Map options | See `Stringify(rows [, options])`. |
-
 
 ### Database — Active, slot 15
 
@@ -389,6 +130,15 @@ Inspection helpers for interactive development. Diagnostics are disabled by defa
 | `SetEnabled(enabled)` | Boolean | Enables or disables diagnostics. |
 | `Trace(message)` | String | Writes trace message when tracing is enabled. |
 
+### Decimal — Active, slot 9
+
+Rounding and fixed-place text formatting for Numeric values. Values remain IEEE 754 `float64`; this is not fixed-point arithmetic.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Format(value, places)` | Numeric and integer places from `0` through `1000` | String with exactly the requested digits after decimal point. |
+| `Round(value, places)` | Numeric and integer places from `-308` through `308` | Rounded Numeric; negative places round tens, hundreds, and so on. |
+
 ### Email — Candidate
 
 SMTP email composition and sending. Credential storage, TLS, timeouts, and attachment size limits require explicit design.
@@ -399,6 +149,46 @@ SMTP email composition and sending. Credential storage, TLS, timeouts, and attac
 | `ConfigureSMTP(host, port [, username, password])` | server and credentials | Configures sender; prefer a separate credential provider. |
 | `CreateMessage(to, subject, body [, options])` | recipients, subject, body, optional metadata | Message value. |
 | `Send(message)` | message | Delivery result or error. |
+
+### Environment — Active, slot 10
+
+Operating system and process environment information.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Architecture()` | None | See `GetArch()`. |
+| `GetArch()` | None | Process architecture. |
+| `GetEnv(name)` | variable name | Environment variable value, or an empty String when the variable is missing. |
+| `GetHomeDir()` | None | User home directory. |
+| `GetPlatform()` | None | Operating system name. |
+| `GetScriptDir()` | None | Active script directory, or working directory if script path unset. |
+| `GetTempDir()` | None | System temporary directory. |
+| `HomeDir()` | None | See `GetHomeDir()`. |
+| `NewLine()` | None | Platform newline sequence. |
+| `OS()` | None | See `GetPlatform()`. |
+| `ScriptDir()` | None | See `GetScriptDir()`. |
+| `SetEnv(name, value)` | variable name and value | Sets process environment variable; returns `None` or error. |
+| `TempDir()` | None | See `GetTempDir()`. |
+
+### File — Active, slot 7
+
+Synchronous whole-file text and byte operations. Errors should include the relevant path and operation.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `AppendText(path, content)` | path and String | Appends, creating file if needed; returns `None`. |
+| `Copy(path, copyPath)` | source and destination paths | Copies file; returns `None`. |
+| `Delete(path)` | path string | Deletes file; returns `None`. |
+| `Exists(path)` | path string | Boolean; reports errors other than not-found. |
+| `Length(path)` | path string | File size in bytes. |
+| `Move(path, newPath)` | source and destination paths | Moves file; returns `None`. |
+| `ReadBytes(path)` | path string | List of byte values `0..255`. |
+| `ReadLines(path [, lineSeparator])` | path; optional separator, default `Environment.NewLine()` | List of lines with separators removed. |
+| `ReadText(path)` | path string | Entire file as String. |
+| `Remove(path)` | path string | See `Delete(path)`. |
+| `Size(path)` | path string | See `Length(path)`. |
+| `WriteBytes(path, byteValues)` | path and List of whole numbers `0..255` | Creates/replaces file; returns `None`. |
+| `WriteText(path, content)` | path and String | Creates or replaces file; returns `None`. |
 
 ### Forms — Reserved
 
@@ -456,6 +246,32 @@ JSON objects map to `Struct`, arrays map to `List`, strings map to `String`, boo
 | `Parse(text)` | JSON text | PLAIN value; malformed input raises a useful error. |
 | `Stringify(value [, options])` | serializable PLAIN value and options | JSON text. |
 
+### List — Active, slot 2
+
+Immutable operations on ordered Lists. Items are indexed from `1` through `List.Len(list)`.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Append(list, value)` | List and value | Copy with value appended. |
+| `Clone(list)` | List | Deep value copy. |
+| `Concat(list1, list2)` | Two Lists | New List containing both in order. |
+| `Contains(list, value)` | List and value | Boolean indicating whether value occurs using PLAIN equality semantics. |
+| `Count(list)` | List | See `Len(list)`. |
+| `Delete(list, index)` | List; valid 1-based whole-number index | Copy with indexed item removed. |
+| `Empty()` | None | Empty List. |
+| `Find(list, value)` | List and supported scalar value | 1-based index of first match, or `0` if absent. Currently intended for Numeric and String elements. |
+| `First(list [, default])` | List; optional fallback | First item; fallback or `None` when empty. |
+| `Last(list [, default])` | List; optional fallback | Last item; fallback or `None` when empty. |
+| `Len(list)` | List | Number of items. |
+| `Reverse(list)` | List | Reversed copy. |
+| `Skip(list, n)` | List and non-negative count | Copy after skipping up to the first `n` items. |
+| `Slice(list, start [, length])` | List, 1-based start, optional length | Copy of requested range. Boundary behavior to be specified consistently. |
+| `Sort(list)` | List of comparable scalar values | Sorted ascending copy. |
+| `SortAsc(list)` | List of comparable scalar values | See `Sort(list)`. |
+| `SortBy(list, fieldName [, direction])` | List of Structs, field name, optional `"Asc"`/`"Desc"` | Copy sorted by named field. |
+| `SortDesc(list)` | List of comparable scalar values | Sorted descending copy. |
+| `Take(list, n)` | List and non-negative count | Copy containing up to the first `n` items. |
+| `Update(list, index, value)` | List, valid 1-based index, replacement | Copy with indexed item replaced. |
 
 ### Locale — Active, slot 20
 
@@ -483,6 +299,77 @@ Structured application logging emits one JSON Lines record per event. Records co
 | `Warn(message [, fields])` | String message and optional Struct or Map | Emits warning event. |
 | `Warning(message [, fields])` | Same as `Warn(...)` | Alias for `Warn(...)`. |
 
+### Map — Active, slot 11
+
+Immutable key-value collections. Supported keys are String, Numeric, and Boolean; composite keys are rejected. Entry order is insertion order.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `ContainsKey(...)` | Map and supported key | See `Has(map, key)`. |
+| `Count(map)` | Map | See `Len(map)`. |
+| `Delete(...)` | Map and key | See `Remove(map, key)`. |
+| `Empty()` | None | Empty Map. |
+| `Entries(map)` | Map | List of Structs with `Key` and `Value`, in insertion order. |
+| `Get(map, key)` | Map and key | Value, or `None` if missing. |
+| `GetOr(map, key, defaultValue)` | Map, key, fallback | Value or fallback. |
+| `Has(map, key)` | Map and supported key | Boolean indicating key presence. |
+| `Keys(map)` | Map | List of keys in insertion order. |
+| `Len(map)` | Map | Number of entries. |
+| `Remove(map, key)` | Map and key | New Map without key. |
+| `Set(map, key, value)` | Map, key, value | New Map with key set. |
+| `Values(map)` | Map | List of values in insertion order. |
+
+
+### Math — Active, slot 5
+
+Common Numeric operations. Trigonometric functions use radians. List-statistics functions accept a List of Numeric values. Empty-list and non-finite-value policies should be defined uniformly before implementation.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Abs(n)` | Numeric | Absolute value. |
+| `ACos(n)` | Numeric | Inverse cosine in radians; domain errors as appropriate. |
+| `Annuity(rate, periods)` | decimal rate and period count | Annuity factor/result; specify payment timing and zero-rate behavior. |
+| `ASin(n)` | Numeric | Inverse sine in radians; domain errors as appropriate. |
+| `ATan(n)` | Numeric | Inverse tangent in radians. |
+| `Average(numbers)` | List of Numeric | See `Mean(numbers)`. |
+| `Ceil(n)` | Numeric | Smallest integer greater than or equal to `n`. |
+| `Cos(n)` | Angle in radians | Cosine. |
+| `Deg(radians)` | Radians | Degrees. |
+| `E()` | None | Euler's number. |
+| `Floor(n)` | Numeric | Largest integer less than or equal to `n`. |
+| `HCos(n)` | Numeric | Hyperbolic cosine. |
+| `HSin(n)` | Numeric | Hyperbolic sine. |
+| `HTan(n)` | Numeric | Hyperbolic tangent. |
+| `Ln(n)` | Positive Numeric | See `LogN(n)`. |
+| `Log(n)` | Positive Numeric | Base-10 logarithm. |
+| `LogN(n)` | Positive Numeric | Natural logarithm. |
+| `Max(numbers)` | List of Numeric | Maximum value. |
+| `Mean(numbers)` | List of Numeric | Arithmetic mean. |
+| `Median(numbers)` | List of Numeric | Median; for even count, arithmetic mean of the middle pair. |
+| `Min(numbers)` | List of Numeric | Minimum value. |
+| `Mod(a, b)` | Numeric operands | Modulo result using a documented sign convention. |
+| `Mode(numbers)` | List of Numeric | Most frequent value; tie and no-repeated-value behavior to be specified. |
+| `Pi()` | None | Pi constant (document actual precision contract). |
+| `Pow(base, exponent)` | Numeric base and exponent | Base raised to exponent. |
+| `Power(...)` | Numeric base and exponent | See `Pow(base, exponent)`. |
+| `PVal(rate, cashFlows)` | decimal rate and List of Numeric cash flows | Present value of cash flows; first flow timing to be specified. |
+| `Rad(degrees)` | Degrees | Radians. |
+| `Range(numbers)` | List of Numeric | Maximum minus minimum. |
+| `Rem(a, b)` | Numeric operands | Remainder operation; distinguish sign behavior from `Mod`. |
+| `Round(n [, decimals])` | Numeric; optional decimal places | Rounded Numeric; default places and tie-breaking policy to match `Decimal.Round`. |
+| `Sign(n)` | Numeric | `-1`, `0`, or `1`. |
+| `Sin(n)` | Angle in radians | Sine. |
+| `Sqrt(n)` | Numeric | Square root; negative input error policy to be specified. |
+| `SquareRoot(n)` | Numeric | See `Sqrt(n)`. |
+| `StandardDeviation(numbers)` | List of Numeric | See `StdDev(numbers)`. |
+| `StdDev(numbers)` | List of Numeric | Square root of variance, under the same population/sample convention. |
+| `Sum(numbers)` | List of Numeric | Sum. |
+| `Tan(n)` | Angle in radians | Tangent. |
+| `ToDegrees(...)` | Radians | See `Deg(radians)`. |
+| `ToRadians(...)` | Degrees | See `Rad(degrees)`. |
+| `Var(numbers)` | List of Numeric | Variance; population versus sample definition must be chosen and documented. |
+| `Variance(numbers)` | List of Numeric | See `Var(numbers)`. |
+
 ### Network — Active, slot 16
 
 HTTP client for API and web requests. Each call creates an independent request from explicit options; there is no mutable global header state.
@@ -509,6 +396,21 @@ Create and inspect portable documents. Decide whether the first release is gener
 | `ReadText(path)` *(optional future)* | PDF path | Extracted text as String or page List. |
 | `Save(document)` | document handle | Writes document to configured path. |
 
+### Random — Active, slot 6
+
+Pseudorandom values and selection. `Seed` resets the shared generator; deterministic sequences are useful for repeatable scripts, not cryptographic security.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Chance(percentage)` | Numeric from `0` to `100` | Boolean with the supplied probability. |
+| `Choice(list)` | List | Random element, or `None` for empty List. |
+| `Float()` | None | Numeric in `[0, 1)`. |
+| `Guid()` | None | Random hexadecimal GUID string with separators. UUID version/variant contract to be stated. |
+| `Int(min, max)` | Numeric whole-number inclusive bounds | Random integer in inclusive range; reversed bounds are accepted. |
+| `Seed(number)` | finite signed 64-bit integer | Resets shared generator; returns `None`. |
+| `Shuffle(list)` | List | Shuffled copy. |
+| `UUID()` | None | See `Guid()`. |
+
 ### Sound — Planned
 
 Playback of sound effects and basic background tracks.
@@ -523,6 +425,76 @@ Playback of sound effects and basic background tracks.
 | `Stop(sound)` | sound handle | See `StopSound(sound)`. |
 | `StopSound(sound)` | sound handle | Stops playback. |
 
+### String — Active, slot 3
+
+Unicode-aware text operations. Position arguments are 1-based code-point positions. Number formatting details should be shared with `Decimal` where applicable.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Bin(number)` | number | Binary representation string. |
+| `Chr(code)` | valid Unicode code point | One-code-point string. |
+| `Code(text)` | exactly one-code-point string | Numeric Unicode code point. |
+| `Escape(text)` | text | JSON-escaped String including surrounding double quotes. |
+| `FromNumeric(number)` | Numeric value | Decimal representation. |
+| `Hex(number)` | number | Hexadecimal representation string. |
+| `IndexOf(...)` | text, search text, optional 1-based start | See `InStr(text, find [, start])`. |
+| `InStr(text, find [, start])` | text, search text, optional 1-based start | 1-based match position; `0` if not found. |
+| `IsNumeric(text)` | text | True if trimmed input parses as finite Numeric. |
+| `Join(list, delimiter)` | List and delimiter | String joining string representations of items. |
+| `LCase(text)` | text | See `Lower(text)`. |
+| `Left(text, count)` | text and non-negative count | Up to `count` code points from the left. |
+| `Len(text)` | text | Unicode code-point count. |
+| `Length(text)` | text | See `Len(text)`. |
+| `Lower(text)` | text | Lowercase text. |
+| `LTrim(text)` | text | See `TrimLeft(text)`. |
+| `Mid(text, start [, length])` | text, 1-based start, optional non-negative length | Substring beginning at `start`. |
+| `Oct(number)` | number | Octal representation string. |
+| `Pad(text, length)` | text and target code-point length | Centers with whitespace; extra pad goes to the right. Unchanged if already long enough. |
+| `PadLeft(text, length)` | text and target length | Adds leading whitespace to target length. |
+| `PadRight(text, length)` | text and target length | Adds trailing whitespace to target length. |
+| `ParseNumeric(text)` | text | Parsed Numeric; runtime error if invalid. |
+| `Quote(text [, quoteChar [, quoteChar2]])` | text; optional opening and closing delimiter | Wraps text; default delimiter is `"`. Does not imply escaping. |
+| `Repeat(text, count)` | text and non-negative whole count | Repeated string. |
+| `Replace(text, target, replacement)` | text and two strings | Text with all occurrences replaced. |
+| `Reverse(text)` | text | Reversed code-point sequence. |
+| `Right(text, count)` | text and non-negative count | Up to `count` code points from the right. |
+| `RTrim(text)` | text | See `TrimRight(text)`. |
+| `Split(text, delimiter)` | text and delimiter | List of substrings. Empty-delimiter behavior to be specified. |
+| `Str(number)` | Numeric value | See `FromNumeric(number)`. |
+| `ToNumber(text)` | text | See `ParseNumeric(text)`. |
+| `ToNumeric(text)` | text | Numeric or `0` if invalid; compatibility function. Prefer explicit parse functions. |
+| `Trim(text)` | text | Removes leading and trailing whitespace. |
+| `TrimLeft(text)` | text | Removes leading whitespace. |
+| `TrimRight(text)` | text | Removes trailing whitespace. |
+| `TryToNumeric(text)` | text | Struct `{Ok As Boolean, Value As Numeric}`; invalid input has `Ok = False`. |
+| `UCase(text)` | text | See `Upper(text)`. |
+| `Upper(text)` | text | Uppercase text. |
+
+### Struct — Active, slot 4
+
+Reflection and conversion for Struct values. Struct field order is not guaranteed unless explicitly stated.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Clone(structValue)` | Struct | Deep value copy. |
+| `ContainsKey(...)` | Struct and string key | See `HasKey(structValue, keyName)`. |
+| `HasKey(structValue, keyName)` | Struct and string key | Boolean indicating whether field exists. |
+| `Keys(structValue)` | Struct | List of field names in lexicographic order. |
+| `ToMap(structValue)` | Struct | Map containing its fields and values. |
+
+### System — Active, slot 0
+
+Process control and runtime error interception.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Exec(command, args...)` *(Proposed)* | command and zero or more string arguments | Process result; exact result shape and security policy to be specified. |
+| `Exit(code)` | `code`: numeric process status | Stops script execution; CLI runner exits with this status. Not passed to the runtime error handler. |
+| `GetPID()` *(Proposed)* | None | Current process identifier as Numeric. |
+| `SetErrorHandler(handlerFn)` | `handlerFn`: function or closure | Registers the global callback for VM runtime faults. |
+| `Sleep(milliseconds)` *(Proposed)* | non-negative duration | Suspends execution. See `Time.Sleep`. |
+| `Spawn(command, args...)` *(Proposed)* | command and arguments | Process handle or identifier; lifecycle API to be specified. |
+
 ### Testing — Active, slot 14
 
 Small script-friendly assertion helpers. A test runner and reporting format may be layered on later.
@@ -535,6 +507,19 @@ Small script-friendly assertion helpers. A test runner and reporting format may 
 | `Equal(expected, actual [, message])` | values and optional message | Passes under PLAIN equality or reports mismatch. |
 | `NotEqual(expected, actual [, message])` | values and optional message | Passes when unequal. |
 | `Throws(action [, message])` | callback and optional message | Passes if callback raises runtime error. |
+
+### Time — Active, slot 8
+
+Unix-millisecond timestamps and delays. Timestamps are Numeric milliseconds since Unix epoch.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Delay(...)` | non-negative duration | See `Sleep(milliseconds)`. |
+| `Format(timestamp)` | Unix-millisecond timestamp | `YYYY-MM-DD HH:MM:SS` text; timezone is host local time unless specified. |
+| `FormatDateTime(...)` | Unix-millisecond timestamp | See `Format(timestamp)`. |
+| `Now()` | None | Current Unix timestamp in milliseconds. |
+| `Sleep(milliseconds)` | non-negative duration | Suspends execution; returns `None`. |
+| `Timestamp()` | None | See `Now()`. |
 
 ### XML — Active, slot 17
 

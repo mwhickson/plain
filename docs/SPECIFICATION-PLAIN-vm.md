@@ -35,7 +35,17 @@ The PLAIN Virtual Machine is a lightweight, stack-based runtime written in Go. I
 |  |  8: Time           |                          |
 |  |  9: Decimal        |                          |
 |  |  10: Environment   |                          |
-|  |  11..29: Reserved |                          |
+|  |  11: Map          |                          |
+|  |  12: CSV          |                          |
+|  |  13: JSON         |                          |
+|  |  14: Testing      |                          |
+|  |  15: Database     |                          |
+|  |  16: Network      |                          |
+|  |  17: XML          |                          |
+|  |  18: Debugging    |                          |
+|  |  19: Log          |                          |
+|  |  20: Locale       |                          |
+|  |  21..29: Reserved |                          |
 |  |  30..N: User Vars |                          |
 |  +--------------------+                          |
 +--------------------------------------------------+
@@ -53,10 +63,13 @@ PLAIN utilizes dynamic runtime value wrappers (`value.Value`) to store scalar pr
 - `ValString` — UTF-8 immutable string (`string`).
 - `ValBoolean` — Boolean flag (`True` / `False`).
 - `ValList` — Reference to a dynamic slice of `Value` objects (`[]value.Value`).
+- `ValMap` — Reference to an ordered `MapObject` containing key/value entries.
 - `ValStruct` — Reference to a key-value map (`map[string]value.Value`), used for both user-defined structs and standard library module namespaces.
+- `ValIterator` — Internal iterator over a List or Map.
 - `ValFunction` — Compiled function prototype (`*value.FunctionObject`) containing start IP, parameter count, and local variable count.
 - `ValClosure` — Instantiated lexical closure (`*value.ClosureObject`) wrapping a `FunctionObject` and captured `Free` variables.
 - `ValBuiltin` — Native Go function callback (`func(args []value.Value) (value.Value, error)`).
+- `ValDatabase`, `ValTransaction`, and `ValXMLNode` — Opaque handles for SQLite connections, SQLite transactions, and parsed XML documents or nodes.
 
 ---
 
@@ -102,12 +115,15 @@ All opcodes are 1-byte wide. Operands immediately follow their respective opcode
 | `OpClosure` | `const_idx` (1B), `num_free` (1B) | `[f1..fN] -> [closure]` | Pops `num_free` captured values, wraps function at `const_idx` into `ValClosure`. |
 | `OpCall` | `arg_count` (1 byte) | `[fn, a1..aN] -> [ret]` | Invokes `ValBuiltin`, `ValFunction`, or `ValClosure` with `arg_count` arguments. |
 | `OpReturn` | None | `[ret] -> [ret]` | Pops active `Frame`, restores caller `IP` and stack pointer, pushes `ret`. |
+| `OpIterInit` | None | `[iterable] -> [iterator]` | Creates an iterator for a `List` or `Map`. |
+| `OpIterNext` | `target` (2 bytes) | `[iterator] -> [iterator, key, value]` or `[iterator] -> [iterator]` | Pushes the next 1-based list index or map key and value; when exhausted, jumps to `target`. |
 | `OpMod` | — | — | Reserved: opcode is defined in `pkg/bytecode/opcode.go`, but the compiler does not emit it and the VM does not implement it. Modulo is not a supported language feature yet. |
 | `OpNegate` | — | — | Reserved: opcode is defined in `pkg/bytecode/opcode.go`, but the compiler does not emit it and the VM does not implement it. Unary minus currently compiles to `(0 - operand)` instead. |
 | `OpHalt` | None | `[] -> []` | Cleanly terminates the virtual machine execution loop. |
 
-`OpNop`, `OpPop`, `OpPushNone`, `OpPushTrue`, and `OpPushFalse` are likewise
-defined but not currently emitted or executed; they are reserved for future use.
+`OpPop` discards the stack top and is emitted for expression statements and
+iterator cleanup. `OpNop`, `OpPushNone`, `OpPushTrue`, and `OpPushFalse` are
+defined but not currently emitted or executed.
 
 ---
 
@@ -132,11 +148,9 @@ type VM struct {
 
 ### 5.1 Pre-Seeded Global Slots
 Upon initialization (`NewVM`), the VM populates reserved global variable slots before script execution begins:
-- **Slot `0`:** `System` module (`SetErrorHandler`, `Exit`)
-- **Slot `1`:** `Console` module (`Print`, `PrintLine`, `Input`, `Cls`)
-- **Slot `2`:** `List` module (`Len`, `Contains`, `Append`, `Delete`, `Update`, `Reverse`)
-- **Slots `3..10`:** `String`, `Struct`, `Math`, `Random`, `File`, `Time`, `Decimal`, and `Environment`, respectively.
-- **Slots `11..29`:** Reserved for future standard-library modules.
+- **Slots `0..10`:** `System`, `Console`, `List`, `String`, `Struct`, `Math`, `Random`, `File`, `Time`, `Decimal`, and `Environment`, respectively.
+- **Slots `11..20`:** `Map`, `CSV`, `JSON`, `Testing`, `Database`, `Network`, `XML`, `Debugging`, `Log`, and `Locale`, respectively.
+- **Slots `21..29`:** Reserved for future standard-library modules.
 - **Slot `30` onward:** User globals.
 
 ### 5.2 Runtime Error Interception (`handleError`)

@@ -11,8 +11,8 @@ syntax case ignore
 " Comments
 syntax match plainComment "'.*$" display
 
-" Strings
-syntax region plainString start=+"+ skip=+\\"+ end=+"+
+" Strings (a quote always terminates the literal)
+syntax region plainString start=+"+ end=+"+
 
 " Numbers
 syntax match plainNumber "\b\d\+\(\.\d\+\)\?\b"
@@ -26,10 +26,10 @@ syntax keyword plainLogicalOperator And Or
 syntax keyword plainDeclaration Var Const Function Struct As
 
 " Types
-syntax keyword plainType Numeric String Boolean List Struct Function
+syntax keyword plainType Numeric String Boolean List Map Struct Function Database Transaction XMLNode
 
 " Standard Library Modules
-syntax match plainModule "\<\(Console\|System\|List\|String\|Struct\|Math\|Random\|File\|Time\|Decimal\|Environment\|Map\)\>\ze\s*\."
+syntax match plainModule "\<\(System\|Console\|List\|String\|Struct\|Math\|Random\|File\|Time\|Decimal\|Environment\|Map\|CSV\|JSON\|Testing\|Database\|Network\|XML\|Debugging\|Log\|Locale\)\>\ze\s*\."
 
 " Operators and delimiters
 syntax match plainOperator "==\|!=\|<=\|>=\|[=<>+*/-]"

@@ -26,8 +26,9 @@ PLAIN endeavors to provide the following features in a modular fashion:
 - strongly typed variables
 - financial and computer science math functions
 - robust, if minimal, cross-platform (native) GUI support
-- networking via HTTTP client support
-- data support for CSV, JSON, XML, and sqlite
+- networking via an HTTP client
+- data support for CSV, JSON, XML, and SQLite
+- built-in test assertions, runtime debugging, structured logging, and locale-aware formatting
 - multimedia (images, audio, video)
 
 ## Non-targets
