@@ -9,9 +9,12 @@ import (
 
 func GetTimeModule() value.Value {
 	timeModule := map[string]value.Value{
-		"Now":    value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(timeNow)},
-		"Sleep":  value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(timeSleep)},
-		"Format": value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(timeFormat)},
+		"Now":            value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(timeNow)},
+		"Timestamp":      value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(timeNow)},
+		"Sleep":          value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(timeSleep)},
+		"Delay":          value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(timeSleep)},
+		"Format":         value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(timeFormat)},
+		"FormatDateTime": value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(timeFormat)},
 	}
 	return value.Value{
 		Type: value.ValStruct,

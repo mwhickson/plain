@@ -91,8 +91,8 @@ func TestStringModuleUnicodeAndMidBounds(t *testing.T) {
 	if got := callModule(t, module, "Right", input, value.NewNumeric(2)); got.Str != "lo" {
 		t.Fatalf("String.Right() = %q, want lo", got.Str)
 	}
-	if got := callModule(t, module, "Mid", input, value.NewNumeric(2), value.NewNumeric(-1)); got.Str != "" {
-		t.Fatalf("String.Mid() with negative length = %q, want empty string", got.Str)
+	if _, err := stringMid([]value.Value{input, value.NewNumeric(2), value.NewNumeric(-1)}); err == nil {
+		t.Fatal("String.Mid() accepted a negative length")
 	}
 	if got := callModule(t, module, "ToNumeric", value.NewString(" 12.5 ")); got.Type != value.ValNumeric || got.Num != 12.5 {
 		t.Fatalf("String.ToNumeric() = %v, want 12.5", got)
@@ -418,7 +418,6 @@ func TestListContainsUsesScalarEqualityForBooleans(t *testing.T) {
 		t.Fatal("List.Contains() ignored the Boolean field when comparing booleans")
 	}
 }
-
 
 func TestListQueryAndSort(t *testing.T) {
 	module := GetListModule()

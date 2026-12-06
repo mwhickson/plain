@@ -17,13 +17,18 @@ func SetScriptPath(path string) {
 func GetEnvironmentModule() value.Value {
 	envModule := map[string]value.Value{
 		"GetPlatform":  value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(envGetPlatform)},
+		"OS":           value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(envGetPlatform)},
 		"GetArch":      value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(envGetArch)},
+		"Architecture": value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(envGetArch)},
 		"NewLine":      value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(envNewLine)},
 		"GetEnv":       value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(envGetEnv)},
 		"SetEnv":       value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(envSetEnv)},
 		"GetTempDir":   value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(envGetTempDir)},
+		"TempDir":      value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(envGetTempDir)},
 		"GetHomeDir":   value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(envGetHomeDir)},
+		"HomeDir":      value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(envGetHomeDir)},
 		"GetScriptDir": value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(envGetScriptDir)},
+		"ScriptDir":    value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(envGetScriptDir)},
 	}
 	return value.Value{
 		Type: value.ValStruct,

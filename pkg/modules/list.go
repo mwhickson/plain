@@ -9,7 +9,9 @@ import (
 
 func GetListModule() value.Value {
 	listModule := map[string]value.Value{
+		"Empty":    value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listEmpty)},
 		"Len":      value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listLen)},
+		"Count":    value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listLen)},
 		"Contains": value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listContains)},
 		"Append":   value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listAppend)},
 		"Delete":   value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listDelete)},
@@ -22,13 +24,49 @@ func GetListModule() value.Value {
 		"First":    value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listFirst)},
 		"Last":     value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listLast)},
 		"Sort":     value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listSort)},
+		"SortAsc":  value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listSort)},
 		"SortDesc": value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listSortDesc)},
 		"SortBy":   value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listSortBy)},
+		"Concat":   value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listConcat)},
+		"Find":     value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(listFind)},
 	}
 	return value.Value{
 		Type: value.ValStruct,
 		Obj:  listModule,
 	}
+}
+
+func listEmpty(args []value.Value) (value.Value, error) {
+	if len(args) != 0 {
+		return value.NewNone(), fmt.Errorf("List.Empty() takes 0 arguments")
+	}
+	return value.Value{Type: value.ValList, Obj: []value.Value{}}, nil
+}
+
+func listConcat(args []value.Value) (value.Value, error) {
+	if len(args) != 2 || args[0].Type != value.ValList || args[1].Type != value.ValList {
+		return value.NewNone(), fmt.Errorf("List.Concat() requires (List, List)")
+	}
+	a, b := args[0].Obj.([]value.Value), args[1].Obj.([]value.Value)
+	out := make([]value.Value, 0, len(a)+len(b))
+	out = append(out, cloneListValues(a)...)
+	out = append(out, cloneListValues(b)...)
+	return value.Value{Type: value.ValList, Obj: out}, nil
+}
+
+func listFind(args []value.Value) (value.Value, error) {
+	if len(args) != 2 || args[0].Type != value.ValList {
+		return value.NewNone(), fmt.Errorf("List.Find() requires (List, Numeric or String value)")
+	}
+	if args[1].Type != value.ValNumeric && args[1].Type != value.ValString {
+		return value.NewNone(), fmt.Errorf("List.Find() supports Numeric and String values")
+	}
+	for i, item := range args[0].Obj.([]value.Value) {
+		if item.Type == args[1].Type && value.ScalarEqual(item, args[1]) {
+			return value.NewNumeric(float64(i + 1)), nil
+		}
+	}
+	return value.NewNumeric(0), nil
 }
 
 func listLen(args []value.Value) (value.Value, error) {
@@ -141,7 +179,10 @@ func listTake(args []value.Value) (value.Value, error) {
 	if len(args) != 2 || args[0].Type != value.ValList || args[1].Type != value.ValNumeric {
 		return value.NewNone(), fmt.Errorf("List.Take() requires (List, Numeric)")
 	}
-	n := int(args[1].Num)
+	n, err := listCount(args[1], "List.Take()")
+	if err != nil {
+		return value.NewNone(), err
+	}
 	list := args[0].Obj.([]value.Value)
 	if n < 0 {
 		n = 0
@@ -156,7 +197,10 @@ func listSkip(args []value.Value) (value.Value, error) {
 	if len(args) != 2 || args[0].Type != value.ValList || args[1].Type != value.ValNumeric {
 		return value.NewNone(), fmt.Errorf("List.Skip() requires (List, Numeric)")
 	}
-	n := int(args[1].Num)
+	n, err := listCount(args[1], "List.Skip()")
+	if err != nil {
+		return value.NewNone(), err
+	}
 	list := args[0].Obj.([]value.Value)
 	if n < 0 {
 		n = 0
@@ -172,18 +216,16 @@ func listSlice(args []value.Value) (value.Value, error) {
 		return value.NewNone(), fmt.Errorf("List.Slice() requires (List, Numeric start, optional Numeric length)")
 	}
 	list := args[0].Obj.([]value.Value)
-	start := int(args[1].Num) - 1
-	if start < 0 {
-		start = 0
+	startIndex, err := listCount(args[1], "List.Slice() start")
+	if err != nil || startIndex < 1 || startIndex > len(list)+1 {
+		return value.NewNone(), fmt.Errorf("List.Slice() start must be a whole-number index from 1 through %d", len(list)+1)
 	}
-	if start > len(list) {
-		start = len(list)
-	}
+	start := startIndex - 1
 	end := len(list)
 	if len(args) == 3 {
-		length := int(args[2].Num)
-		if length < 0 {
-			length = 0
+		length, err := listCount(args[2], "List.Slice() length")
+		if err != nil {
+			return value.NewNone(), err
 		}
 		end = start + length
 		if end > len(list) {
@@ -191,6 +233,13 @@ func listSlice(args []value.Value) (value.Value, error) {
 		}
 	}
 	return value.Value{Type: value.ValList, Obj: cloneListValues(list[start:end])}, nil
+}
+
+func listCount(v value.Value, name string) (int, error) {
+	if v.Type != value.ValNumeric || math.IsNaN(v.Num) || math.IsInf(v.Num, 0) || math.Trunc(v.Num) != v.Num || v.Num < 0 || v.Num > float64(int(^uint(0)>>1)) {
+		return 0, fmt.Errorf("%s count must be a non-negative whole-number Numeric", name)
+	}
+	return int(v.Num), nil
 }
 
 func listFirst(args []value.Value) (value.Value, error) {

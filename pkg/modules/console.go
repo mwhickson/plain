@@ -3,6 +3,7 @@ package modules
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"plain/pkg/value"
 	"strings"
@@ -56,21 +57,30 @@ func GetConsoleModule() value.Value {
 				}
 				reader := consoleInputReader()
 				text, err := reader.ReadString('\n')
-				if err != nil {
+				if err != nil && !(err == io.EOF && len(text) > 0) {
 					return value.NewString(""), err
 				}
 				text = strings.TrimRight(text, "\r\n")
 				return value.NewString(text), nil
 			}),
 		},
-		"Cls": value.Value{
+		"Clear": value.Value{
 			Type: value.ValBuiltin,
 			Obj: value.BuiltinFunction(func(args []value.Value) (value.Value, error) {
+				if len(args) != 0 {
+					return value.NewNone(), fmt.Errorf("Console.Clear() takes 0 arguments")
+				}
 				// Clear screen ANSI escape sequence
 				fmt.Print("\033[H\033[2J")
 				return value.NewNone(), nil
 			}),
 		},
+		"Cls": value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(func(args []value.Value) (value.Value, error) {
+			return GetConsoleModule().Obj.(map[string]value.Value)["Clear"].Obj.(value.BuiltinFunction)(args)
+		})},
+		"WriteLine": value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(func(args []value.Value) (value.Value, error) {
+			return GetConsoleModule().Obj.(map[string]value.Value)["PrintLine"].Obj.(value.BuiltinFunction)(args)
+		})},
 	}
 
 	return value.Value{

@@ -1,0 +1,45 @@
+Var numbers As List = [4, 1, 3, 2]
+Var sorted As List = List.SortAsc(numbers)
+Var count As Numeric = List.Count(numbers)
+Var found As Numeric = List.Find(numbers, 3)
+Var combined As List = List.Concat(List.Empty(), sorted)
+Var average As Numeric = Math.Average(numbers)
+Var minimum As Numeric = Math.Min(numbers)
+Var maximum As Numeric = Math.Max(numbers)
+Var median As Numeric = Math.Median(numbers)
+Var variance As Numeric = Math.Variance(numbers)
+Var text As String = "héllo"
+Var textLength As Numeric = String.Length(text)
+Var matchPosition As Numeric = String.IndexOf(text, "ll")
+Var padded As String = String.PadRight(String.Upper(text), 8)
+Var quoted As String = String.Quote("Ada")
+Var code As Numeric = String.Code("é")
+Var binary As String = String.Bin(10)
+Var repeated As String = String.Repeat("ab", 2)
+Var reversed As String = String.Reverse("abc")
+Var parsed As Numeric = String.ToNumber(" 12.5 ")
+Var parsedOK As Boolean = String.TryToNumeric("12.5").Ok
+
+Struct Person
+    Name As String
+End Struct
+Var person As Person
+person.Name = "Ada"
+Var hasName As Boolean = Struct.ContainsKey(person, "Name")
+Var personCopy As Person = Struct.Clone(person)
+Var fields As Map = Struct.ToMap(personCopy)
+Var fieldCount As Numeric = Map.Count(fields)
+Var mapped As Map = Map.Set(Map.Empty(), "apples", 3)
+Var mappedValue As Numeric = Map.Get(mapped, "apples")
+
+Random.Seed(7)
+Var randomNumber As Numeric = Random.Int(5, 5)
+Var guid As String = Random.UUID()
+Var rounded As Numeric = Decimal.Round(12.345, 2)
+Var fixedText As String = Decimal.Format(12.5, 2)
+Var platform As String = Environment.OS()
+Var newline As String = Environment.NewLine()
+Var timestampText As String = Time.Format(0)
+Var written As None = File.WriteText("{{FILE}}", "first" + Environment.NewLine() + "second")
+Var lines As List = File.ReadLines("{{FILE}}")
+Var fileLength As Numeric = File.Size("{{FILE}}")

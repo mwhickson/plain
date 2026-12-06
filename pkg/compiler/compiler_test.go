@@ -1013,6 +1013,47 @@ func TestCompilerStandardLibraryModules(t *testing.T) {
 	}
 }
 
+func TestCompilerActiveStandardLibraryFixture(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("testdata", "stdlib_active.plain"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "stdlib-active.txt")
+	input := strings.ReplaceAll(string(source), "{{FILE}}", strings.ReplaceAll(path, `\`, `\\`))
+
+	p := parser.NewParser(parser.NewLexer(input))
+	program := p.ParseProgram()
+	if len(p.Errors()) > 0 {
+		t.Fatalf("parser errors in active stdlib fixture: %v", p.Errors())
+	}
+
+	comp := compiler.New()
+	if err := comp.Compile(program); err != nil {
+		t.Fatalf("compiler error in active stdlib fixture: %v", err)
+	}
+	machine := vm.NewVM(comp.Bytecode())
+	if err := machine.Run(); err != nil {
+		t.Fatalf("VM error in active stdlib fixture: %v", err)
+	}
+
+	globals := machine.Globals()
+	checks := []struct {
+		offset byte
+		check  func(value.Value) bool
+	}{
+		{0, func(v value.Value) bool { return v.Type == value.ValList }},
+		{11, func(v value.Value) bool { return v.Type == value.ValNumeric && v.Num == 5 }},
+		{15, func(v value.Value) bool { return v.Type == value.ValNumeric && v.Num == 233 }},
+		{20, func(v value.Value) bool { return v.Type == value.ValBoolean && v.Bool }},
+	}
+	for _, check := range checks {
+		got, exists := globals[modules.UserGlobalStart+check.offset]
+		if !exists || !check.check(got) {
+			t.Fatalf("user global %d = %v, want active fixture value", check.offset, got)
+		}
+	}
+}
+
 func TestFileExampleCompiles(t *testing.T) {
 	source, err := os.ReadFile(filepath.Join("..", "..", "examples", "file.plain"))
 	if err != nil {

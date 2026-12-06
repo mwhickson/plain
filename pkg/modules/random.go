@@ -1,6 +1,7 @@
 package modules
 
 import (
+	"encoding/hex"
 	"fmt"
 	"math"
 	"math/rand"
@@ -20,11 +21,29 @@ func GetRandomModule() value.Value {
 		"Choice":  value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(randomChoice)},
 		"Chance":  value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(randomChance)},
 		"Shuffle": value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(randomShuffle)},
+		"Guid":    value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(randomGuid)},
+		"UUID":    value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(randomGuid)},
 	}
 	return value.Value{
 		Type: value.ValStruct,
 		Obj:  randomModule,
 	}
+}
+
+func randomGuid(args []value.Value) (value.Value, error) {
+	if len(args) != 0 {
+		return value.NewNone(), fmt.Errorf("Random.Guid() takes 0 arguments")
+	}
+	var bytes [16]byte
+	rngMu.Lock()
+	for i := range bytes {
+		bytes[i] = byte(rng.Intn(256))
+	}
+	rngMu.Unlock()
+	bytes[6] = (bytes[6] & 0x0f) | 0x40
+	bytes[8] = (bytes[8] & 0x3f) | 0x80
+	encoded := hex.EncodeToString(bytes[:])
+	return value.NewString(encoded[:8] + "-" + encoded[8:12] + "-" + encoded[12:16] + "-" + encoded[16:20] + "-" + encoded[20:]), nil
 }
 
 func randomSeed(args []value.Value) (value.Value, error) {
