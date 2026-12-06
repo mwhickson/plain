@@ -1,298 +1,551 @@
-# PLAIN Standard Library Specification ("Batteries Included")
+# PLAIN Standard Library Specification
 
-This document outlines the core module layout, implemented runtime namespaces, and candidate function sets for the PLAIN standard library, targeting the desktop application and business utility niches historically occupied by tools like Visual Basic, Delphi, and Xojo.
+This document describes the active standard library and proposes a complete direction for planned modules. It is a design specification: entries marked **Proposed** are not promises of current runtime support. No functions are implemented by this document.
 
-> **NOTE:** Modules marked as **Implemented** are active in the current runtime. All other modules represent planned design specifications.
+PLAIN aims for a readable, modern BASIC-like language with batteries-included tools for scripts, data processing, and desktop utilities. Classic BASIC names remain available where useful; modern aliases make intent clear. Calls use module dot notation, such as `Console.Clear()`.
 
----
+## Conventions
 
-## Module Architecture
+- `name` in a signature is required. `[name]` is optional. `...` means a variable number of arguments.
+- Lists use 1-based indices. Unless noted, string positions count Unicode code points.
+- Functions that create or transform Lists, Maps, and Structs return a new value and do not mutate their inputs.
+- Runtime errors are raised for invalid arguments unless a return behavior is specified.
+- The signatures and return descriptions below define the accepted API direction. **Active** marks functions documented as implemented; **Proposed** marks names accepted for a planned addition that is not implemented yet.
+- Function names are listed alphabetically in each module. Each alias appears in its own alphabetical position and redirects to its canonical function with “See `FunctionName`.” The canonical spelling is stated in that redirect.
 
-Standard library modules are exposed as global `Struct` namespaces pre-registered at compile time and bound to low-index global slots in the VM. They share the ordered registry; slots `0..29` are reserved for standard-library modules and user globals start at slot `30`. Module functions are implemented as native Go `ValBuiltin` callbacks invoked via standard dot-notation property access.
+### Module registry
 
----
+Modules are global Struct namespaces registered at compile time and bound to low-index VM global slots. Slots `0..29` are reserved for standard modules; user globals begin at slot `30`.
 
-### Canvas *(Reserved / Future)*
+| Module | Status | Slot | Role |
+|---|---|---:|---|
+| System | Active | 0 | Process, execution, error handling |
+| Console | Active | 1 | Terminal input and output |
+| List | Active | 2 | Ordered immutable collections |
+| String | Active | 3 | Text and conversion |
+| Struct | Active | 4 | Record reflection and conversion |
+| Math | Active | 5 | Numeric and statistical operations |
+| Random | Active | 6 | Pseudorandom values |
+| File | Active | 7 | Whole-file text and byte I/O |
+| Time | Active | 8 | Timestamps, formatting, delays |
+| Decimal | Active | 9 | Decimal rounding and formatting |
+| Environment | Active | 10 | Process environment and paths |
+| Map | Active | 11 | Ordered immutable key-value collections |
+| Canvas | Reserved | — | 2D drawing |
+| CSV | Planned | — | Delimited tabular data |
+| Database | Planned | — | Embedded relational persistence |
+| Debugging | Planned | — | Runtime inspection |
+| Email | Candidate | — | SMTP messaging |
+| Forms | Reserved | — | Desktop GUI |
+| Image | Planned | — | Raster image operations |
+| Input | Planned | — | Keyboard and pointer input |
+| JSON | Planned | — | JSON encoding and traversal |
+| Locale | Candidate | — | Locale-aware presentation |
+| Log | Candidate | — | Structured application logging |
+| Network | Planned | — | HTTP requests |
+| PDF | Planned | — | PDF generation and reading |
+| Sound | Planned | — | Audio playback |
+| Testing | Planned | — | Assertions and test helpers |
+| XML | Planned | — | XML parsing and querying |
 
-* **Purpose**: Simple 2D graphics canvas for lightweight retro games and visual rendering.
-* **Functions**:
-  * `Box(x1, y1, x2, y2, color)`
-  * `Circle(x, y, radius, color)`
-  * `Create(width, height)`
-  * `Fill(color)`
-  * `Line(x1, y1, x2, y2, color)`
-  * `Point(x, y, color)`
+## Active modules
 
-### Console *(Implemented — Global Slot 1)*
+### System — Active, slot 0
 
-* **Purpose**: Standard terminal input, output, screen formatting, and ANSI escape code control.
-* **Implemented Functions**:
-  * `Cls()` — Clear the terminal screen and reset cursor position.
-  * `Input(prompt)` — Print prompt text and read a line of string input from `stdin`.
-  * `Print(text)` — Output text to `stdout` without a newline.
-  * `PrintLine(text)` — Output text followed by a newline to `stdout`.
-* **Planned Functions**:
-  * `CursorTo(row, col)`
-  * `ResetColor()`
-  * `SetColor(foreground, background)`
+Process control and runtime error interception.
 
-### CSV *(Planned)*
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Exec(command, args...)` *(Proposed)* | command and zero or more string arguments | Process result; exact result shape and security policy to be specified. |
+| `Exit(code)` | `code`: numeric process status | Stops script execution; CLI runner exits with this status. Not passed to the runtime error handler. |
+| `GetPID()` *(Proposed)* | None | Current process identifier as Numeric. |
+| `SetErrorHandler(handlerFn)` | `handlerFn`: function or closure | Registers the global callback for VM runtime faults. |
+| `Sleep(milliseconds)` *(Proposed)* | non-negative duration | Suspends execution. See `Time.Sleep`. |
+| `Spawn(command, args...)` *(Proposed)* | command and arguments | Process handle or identifier; lifecycle API to be specified. |
 
-* **Purpose**: Comma-separated values parsing and tabular data generation.
-* **Functions**:
-  * `Parse(csvString)`
-  * `ReadRow(fileStream)`
-  * `Stringify(tableData)`
-  * `WriteRow(fileStream, rowData)`
 
-### Database *(Planned)*
+### Console — Active, slot 1
 
-* **Purpose**: Embedded SQLite database operations for lightweight local persistence.
-* **Functions**:
-  * `BeginTx(db)`
-  * `Close(db)`
-  * `Commit(tx)` / `Rollback(tx)`
-  * `Execute(db, sql, params...)`
-  * `Open(path)`
-  * `Query(db, sql, params...)`
+Terminal input, output, cursor, and text color. `Clear` is the readable name for classic `Cls`.
 
-### Debugging *(Planned)*
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Clear()` | None | Clears terminal and resets cursor position. |
+| `Cls()` | None | See `Clear()`. |
+| `CursorTo(row, col)` *(Proposed)* | 1-based row and column | Moves the terminal cursor. |
+| `HideCursor()` *(Proposed)* | None | Hides terminal cursor. |
+| `Input(prompt)` | `prompt`: text to display | Reads and returns one line from standard input. |
+| `Print(text)` | value to display | Writes text without a newline. |
+| `PrintLine(text)` | value to display | Writes text followed by a newline. |
+| `ResetColor()` *(Proposed)* | None | Restores terminal default colors. |
+| `SetColor(foreground, background)` *(Proposed)* | color names or supported color values | Sets text and background colors. Accepted color representation to be specified. |
+| `ShowCursor()` *(Proposed)* | None | Shows terminal cursor. |
+| `WriteLine(text)` | value to display | See `PrintLine(text)`. |
 
-* **Purpose**: Runtime inspection and debugging support.
-* **Functions**:
-  * *TBD*
 
-### Decimal *(Implemented — Global Slot 9)*
+### List — Active, slot 2
 
-* **Purpose**: Rounding and fixed-place formatting helpers for PLAIN `Numeric` values. Values remain IEEE 754 `float64`; this module does not provide fixed-point or arbitrary-precision arithmetic.
-* **Implemented Functions**:
-  * `Format(value, places)` — Return a string with exactly `places` digits after the decimal point (`0` through `1000`).
-  * `Round(value, places)` — Round a numeric value to the requested decimal place; negative places round to tens, hundreds, and so on (`-308` through `308`).
+Immutable operations on ordered Lists. Items are indexed from `1` through `List.Len(list)`.
 
-### Email *(Candidate / Future)*
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Append(list, value)` | List and value | Copy with value appended. |
+| `Clone(list)` | List | Deep value copy. |
+| `Concat(list1, list2)` | Two Lists | New List containing both in order. |
+| `Contains(list, value)` | List and value | Boolean indicating whether value occurs. Equality rules should follow PLAIN value equality. |
+| `Count(list)` | List | See `Len(list)`. |
+| `Delete(list, index)` | List; valid 1-based whole-number index | Copy with indexed item removed. |
+| `Empty()` | None | Empty List. |
+| `Find(list, value)` | List and supported scalar value | 1-based index of first match, or `0` if absent. Currently intended for Numeric and String elements. |
+| `First(list [, default])` | List; optional fallback | First item; fallback or `None` when empty. |
+| `Last(list [, default])` | List; optional fallback | Last item; fallback or `None` when empty. |
+| `Len(list)` | List | Number of items. |
+| `Reverse(list)` | List | Reversed copy. |
+| `Skip(list, n)` | List and non-negative count | Copy after skipping up to the first `n` items. |
+| `Slice(list, start [, length])` | List, 1-based start, optional length | Copy of requested range. Boundary behavior to be specified consistently. |
+| `Sort(list)` | List of comparable scalar values | Sorted ascending copy. |
+| `SortAsc(list)` | List of comparable scalar values | See `Sort(list)`. |
+| `SortBy(list, fieldName [, direction])` | List of Structs, field name, optional `"Asc"`/`"Desc"` | Copy sorted by named field. |
+| `SortDesc(list)` | List of comparable scalar values | Sorted descending copy. |
+| `Take(list, n)` | List and non-negative count | Copy containing up to the first `n` items. |
+| `Update(list, index, value)` | List, valid 1-based index, replacement | Copy with indexed item replaced. |
 
-* **Purpose**: Automated SMTP messaging and report delivery for business alerts and workflows.
-* **Functions**:
-  * `AttachFile(message, filePath)`
-  * `ConfigureSMTP(host, port, username, password)`
-  * `CreateMessage(to, subject, body)`
-  * `Send(message)`
 
-### Environment *(Implemented — Global Slot 10)*
+### String — Active, slot 3
 
-* **Purpose**: Platform information, environment variables, and common directory paths.
-* **Implemented Functions**:
-  * `GetArch()` — Return the process architecture.
-  * `GetEnv(name)` / `SetEnv(name, value)` — Read or set an environment variable.
-  * `GetHomeDir()` / `GetTempDir()` — Return the user home or system temporary directory.
-  * `GetPlatform()` — Return the operating system name.
-  * `GetScriptDir()` — Return the active script's directory, or the working directory if no script path is set.
-  * `NewLine()` — Return the platform newline sequence.
+Unicode-aware text operations. Position arguments are 1-based code-point positions. Number formatting details should be shared with `Decimal` where applicable.
 
-### File *(Implemented — Global Slot 7)*
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Bin(number)` | number | Binary representation string. |
+| `Chr(code)` | valid Unicode code point | One-code-point string. |
+| `Code(text)` | exactly one-code-point string | Numeric Unicode code point. |
+| `Escape(text)` | text | JavaScript/JSON-compatible escaped string content; whether surrounding quotes are included must be specified. |
+| `FromNumeric(number)` | Numeric value | Decimal representation. |
+| `Hex(number)` | number | Hexadecimal representation string. |
+| `IndexOf(...)` | text, search text, optional 1-based start | See `InStr(text, find [, start])`. |
+| `InStr(text, find [, start])` | text, search text, optional 1-based start | 1-based match position; `0` if not found. |
+| `IsNumeric(text)` | text | True if trimmed input parses as finite Numeric. |
+| `Join(list, delimiter)` | List and delimiter | String joining string representations of items. |
+| `LCase(text)` | text | See `Lower(text)`. |
+| `Left(text, count)` | text and non-negative count | Up to `count` code points from the left. |
+| `Len(text)` | text | Unicode code-point count. |
+| `Length(text)` | text | See `Len(text)`. |
+| `Lower(text)` | text | Lowercase text. |
+| `LTrim(text)` | text | See `TrimLeft(text)`. |
+| `Mid(text, start [, length])` | text, 1-based start, optional non-negative length | Substring beginning at `start`. |
+| `Oct(number)` | number | Octal representation string. |
+| `Pad(text, length)` | text and target code-point length | Centers with whitespace; extra pad goes to the right. Unchanged if already long enough. |
+| `PadLeft(text, length)` | text and target length | Adds leading whitespace to target length. |
+| `PadRight(text, length)` | text and target length | Adds trailing whitespace to target length. |
+| `ParseNumeric(text)` | text | Parsed Numeric; runtime error if invalid. |
+| `Quote(text [, quoteChar [, quoteChar2]])` | text; optional opening and closing delimiter | Wraps text; default delimiter is `"`. Does not imply escaping. |
+| `Repeat(text, count)` | text and non-negative whole count | Repeated string. |
+| `Replace(text, target, replacement)` | text and two strings | Text with all occurrences replaced. |
+| `Reverse(text)` | text | Reversed code-point sequence. |
+| `Right(text, count)` | text and non-negative count | Up to `count` code points from the right. |
+| `RTrim(text)` | text | See `TrimRight(text)`. |
+| `Split(text, delimiter)` | text and delimiter | List of substrings. Empty-delimiter behavior to be specified. |
+| `Str(number)` | Numeric value | See `FromNumeric(number)`. |
+| `ToNumber(text)` | text | See `ParseNumeric(text)`. |
+| `ToNumeric(text)` | text | Numeric or `0` if invalid; compatibility function. Prefer explicit parse functions. |
+| `Trim(text)` | text | Removes leading and trailing whitespace. |
+| `TrimLeft(text)` | text | Removes leading whitespace. |
+| `TrimRight(text)` | text | Removes trailing whitespace. |
+| `TryToNumeric(text)` | text | Struct `{Ok As Boolean, Value As Numeric}`; invalid input has `Ok = False`. |
+| `UCase(text)` | text | See `Upper(text)`. |
+| `Upper(text)` | text | Uppercase text. |
 
-* **Purpose**: Synchronous whole-file text and byte input/output.
-* **Implemented Functions**:
-  * `AppendText(path, content)` — Append text to a file, creating it if needed.
-  * `Exists(path)` — Return whether the path exists; filesystem errors other than “not found” are reported.
-  * `ReadBytes(path)` — Return file bytes as a list of numeric values from `0` to `255`.
-  * `ReadText(path)` — Read a file as a string.
-  * `WriteBytes(path, byteValues)` — Write a list of whole-number byte values from `0` to `255`.
-  * `WriteText(path, content)` — Create or replace a file with text.
 
-### Forms *(Reserved / Future)*
+### Struct — Active, slot 4
 
-* **Purpose**: Platform-dependent native GUI windowing and control management.
-* **Functions**:
-  * `AddButton(window, label, onClick)`
-  * `AddTextBox(window, initialText)`
-  * `CreateWindow(title, width, height)`
-  * `ShowModal(window)`
+Reflection and conversion for Struct values. Struct field order is not guaranteed unless explicitly stated.
 
-### Image *(Planned)*
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Clone(structValue)` | Struct | Deep value copy. |
+| `ContainsKey(...)` | Struct and string key | See `HasKey(structValue, keyName)`. |
+| `HasKey(structValue, keyName)` | Struct and string key | Boolean indicating whether field exists. |
+| `Keys(structValue)` | Struct | List of field names in lexicographic order. |
+| `ToMap(structValue)` | Struct | Map containing its fields and values. |
 
-* **Purpose**: Loading, saving, and manipulating raster image assets.
-* **Functions**:
-  * `Crop(image, x, y, width, height)`
-  * `GetPixel(image, x, y)`
-  * `Load(path)`
-  * `Resize(image, width, height)`
-  * `Save(image, path)`
-  * `SetPixel(image, x, y, color)`
 
-### Input *(Planned)*
+### Math — Active, slot 5
 
-* **Purpose**: Low-level hardware polling for keyboards, mice, and joysticks.
-* **Functions**:
-  * `GetJoystickAxis(joyId, axisId)`
-  * `GetMouseX()` / `GetMouseY()`
-  * `IsKeyDown(keyCode)`
-  * `IsMouseButtonDown(buttonCode)`
+Common Numeric operations. Trigonometric functions use radians. List-statistics functions accept a List of Numeric values. Empty-list and non-finite-value policies should be defined uniformly before implementation.
 
-### JSON *(Planned)*
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Abs(n)` | Numeric | Absolute value. |
+| `ACos(n)` | Numeric | Inverse cosine in radians; domain errors as appropriate. |
+| `Annuity(rate, periods)` | decimal rate and period count | Annuity factor/result; specify payment timing and zero-rate behavior. |
+| `ASin(n)` | Numeric | Inverse sine in radians; domain errors as appropriate. |
+| `ATan(n)` | Numeric | Inverse tangent in radians. |
+| `Average(numbers)` | List of Numeric | See `Mean(numbers)`. |
+| `Ceil(n)` | Numeric | Smallest integer greater than or equal to `n`. |
+| `Cos(n)` | Angle in radians | Cosine. |
+| `Deg(radians)` | Radians | Degrees. |
+| `E()` | None | Euler's number. |
+| `Floor(n)` | Numeric | Largest integer less than or equal to `n`. |
+| `HCos(n)` | Numeric | Hyperbolic cosine. |
+| `HSin(n)` | Numeric | Hyperbolic sine. |
+| `HTan(n)` | Numeric | Hyperbolic tangent. |
+| `Ln(n)` | Positive Numeric | See `LogN(n)`. |
+| `Log(n)` | Positive Numeric | Base-10 logarithm. |
+| `LogN(n)` | Positive Numeric | Natural logarithm. |
+| `Max(numbers)` | List of Numeric | Maximum value. |
+| `Mean(numbers)` | List of Numeric | Arithmetic mean. |
+| `Median(numbers)` | List of Numeric | Median; for even count, arithmetic mean of the middle pair. |
+| `Min(numbers)` | List of Numeric | Minimum value. |
+| `Mod(a, b)` | Numeric operands | Modulo result using a documented sign convention. |
+| `Mode(numbers)` | List of Numeric | Most frequent value; tie and no-repeated-value behavior to be specified. |
+| `Pi()` | None | Pi constant (document actual precision contract). |
+| `Pow(base, exponent)` | Numeric base and exponent | Base raised to exponent. |
+| `Power(...)` | Numeric base and exponent | See `Pow(base, exponent)`. |
+| `PVal(rate, cashFlows)` | decimal rate and List of Numeric cash flows | Present value of cash flows; first flow timing to be specified. |
+| `Rad(degrees)` | Degrees | Radians. |
+| `Range(numbers)` | List of Numeric | Maximum minus minimum. |
+| `Rem(a, b)` | Numeric operands | Remainder operation; distinguish sign behavior from `Mod`. |
+| `Round(n [, decimals])` | Numeric; optional decimal places | Rounded Numeric; default places and tie-breaking policy to match `Decimal.Round`. |
+| `Sign(n)` | Numeric | `-1`, `0`, or `1`. |
+| `Sin(n)` | Angle in radians | Sine. |
+| `Sqrt(n)` | Numeric | Square root; negative input error policy to be specified. |
+| `SquareRoot(n)` | Numeric | See `Sqrt(n)`. |
+| `StandardDeviation(numbers)` | List of Numeric | See `StdDev(numbers)`. |
+| `StdDev(numbers)` | List of Numeric | Square root of variance, under the same population/sample convention. |
+| `Sum(numbers)` | List of Numeric | Sum. |
+| `Tan(n)` | Angle in radians | Tangent. |
+| `ToDegrees(...)` | Radians | See `Deg(radians)`. |
+| `ToRadians(...)` | Degrees | See `Rad(degrees)`. |
+| `Var(numbers)` | List of Numeric | Variance; population versus sample definition must be chosen and documented. |
+| `Variance(numbers)` | List of Numeric | See `Var(numbers)`. |
 
-* **Purpose**: JSON parsing, serialization, and structure traversal.
-* **Functions**:
-  * `GetPath(object, pathExpression)`
-  * `Parse(jsonString)`
-  * `Stringify(value)`
 
-### List *(Implemented — Global Slot 2)*
+### Random — Active, slot 6
 
-* **Purpose**: Collection operations for PLAIN lists.
-* **Implemented Functions**:
-  * `Append(list, value)` — Return a copy with `value` appended.
-  * `Clone(list)` — Return a deep value copy of the list.
-  * `Contains(list, value)`
-  * `Delete(list, index)` — Return a copy with the 1-based item removed.
-  * `First(list [, default])` — Return the first element, or `default`/`None` when empty.
-  * `Last(list [, default])` — Return the last element, or `default`/`None` when empty.
-  * `Len(list)`
-  * `Reverse(list)`
-  * `Skip(list, n)` — Return a copy after skipping the first `n` elements.
-  * `Slice(list, start [, length])` — Return a 1-based slice copy.
-  * `Sort(list)` / `SortDesc(list)` — Return a sorted copy for comparable scalar elements.
-  * `SortBy(list, fieldName [, direction])` — Return a copy sorted by Struct field; `direction` is `"Asc"` or `"Desc"`.
-  * `Take(list, n)` — Return a copy containing the first `n` elements.
-  * `Update(list, index, value)` — Return a copy with the 1-based item replaced.
-* **Indexing**: List elements use 1-based indices, from `1` through `List.Len(list)`.
-* **Immutability**: List functions return new lists/values and leave inputs unchanged. `Delete` and `Update` require a valid 1-based whole-number index.
+Pseudorandom values and selection. `Seed` resets the shared generator; deterministic sequences are useful for repeatable scripts, not cryptographic security.
 
-### Locale *(Candidate / Future)*
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Chance(percentage)` | Numeric from `0` to `100` | Boolean with the supplied probability. |
+| `Choice(list)` | List | Random element, or `None` for empty List. |
+| `Float()` | None | Numeric in `[0, 1)`. |
+| `Guid()` | None | Random hexadecimal GUID string with separators. UUID version/variant contract to be stated. |
+| `Int(min, max)` | Numeric whole-number inclusive bounds | Random integer in inclusive range; reversed bounds are accepted. |
+| `Seed(number)` | finite signed 64-bit integer | Resets shared generator; returns `None`. |
+| `Shuffle(list)` | List | Shuffled copy. |
+| `UUID()` | None | See `Guid()`. |
 
-* **Purpose**: Regional formatting for dates, numbers, thousands separators, and currency symbols.
-* **Functions**:
-  * `FormatCurrency(amount, localeCode)`
-  * `FormatDate(timestamp, localeCode)`
-  * `FormatNumber(number, localeCode)`
-  * `GetSystemLocale()`
 
-### Log *(Candidate / Future)*
+### File — Active, slot 7
 
-* **Purpose**: Structured application logging and audit trails with severity levels and file redirection.
-* **Functions**:
-  * `Debug(message)`
-  * `Error(message)`
-  * `Info(message)`
-  * `SetLevel(level)`
-  * `SetOutputFile(path)`
-  * `Warn(message)`
+Synchronous whole-file text and byte operations. Errors should include the relevant path and operation.
 
-### Map *(Implemented — Global Slot 11)*
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `AppendText(path, content)` | path and String | Appends, creating file if needed; returns `None`. |
+| `Copy(path, copyPath)` | source and destination paths | Copies file; returns `None`. |
+| `Delete(path)` | path string | Deletes file; returns `None`. |
+| `Exists(path)` | path string | Boolean; reports errors other than not-found. |
+| `Length(path)` | path string | File size in bytes. |
+| `Move(path, newPath)` | source and destination paths | Moves file; returns `None`. |
+| `ReadBytes(path)` | path string | List of byte values `0..255`. |
+| `ReadLines(path [, lineSeparator])` | path; optional separator, default `Environment.NewLine()` | List of lines with separators removed. |
+| `ReadText(path)` | path string | Entire file as String. |
+| `Remove(path)` | path string | See `Delete(path)`. |
+| `Size(path)` | path string | See `Length(path)`. |
+| `WriteBytes(path, byteValues)` | path and List of whole numbers `0..255` | Creates/replaces file; returns `None`. |
+| `WriteText(path, content)` | path and String | Creates or replaces file; returns `None`. |
 
-* **Purpose**: Immutable key-value collections for counting, grouping, and lookup.
-* **Implemented Functions**:
-  * `Empty()` — Return an empty Map.
-  * `Entries(map)` — Return a List of Structs with `Key` and `Value` fields in insertion order.
-  * `Get(map, key)` — Return the value, or `None` when missing.
-  * `GetOr(map, key, defaultValue)` — Return the value, or `defaultValue` when missing.
-  * `Has(map, key)` — Return whether the key exists.
-  * `Keys(map)` / `Values(map)` — Return insertion-order Lists.
-  * `Len(map)` — Return the number of entries.
-  * `Remove(map, key)` — Return a copy without the key.
-  * `Set(map, key, value)` — Return a copy with `key` set to `value`.
-* **Keys**: Supported key types are `String`, `Numeric`, and `Boolean`. Composite keys are rejected.
-* **Immutability**: `Set` and `Remove` return new Maps and leave inputs unchanged.
 
-### Math *(Implemented — Global Slot 5)*
+### Time — Active, slot 8
 
-* **Purpose**: Common numeric operations.
-* **Implemented Functions**:
-  * `Abs(n)`, `Ceil(n)`, `Floor(n)`, `Round(n [, decimals])`
-  * `Max(a, b)`, `Min(a, b)`, `Pow(base, exp)`, `Sqrt(n)`
+Unix-millisecond timestamps and delays. Timestamps are Numeric milliseconds since Unix epoch.
 
-### Network *(Planned)*
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Delay(...)` | non-negative duration | See `Sleep(milliseconds)`. |
+| `Format(timestamp)` | Unix-millisecond timestamp | `YYYY-MM-DD HH:MM:SS` text; timezone is host local time unless specified. |
+| `FormatDateTime(...)` | Unix-millisecond timestamp | See `Format(timestamp)`. |
+| `Now()` | None | Current Unix timestamp in milliseconds. |
+| `Sleep(milliseconds)` | non-negative duration | Suspends execution; returns `None`. |
+| `Timestamp()` | None | See `Now()`. |
 
-* **Purpose**: Lightweight HTTP client capabilities for web requests and API integration.
-* **Functions**:
-  * `Delete(url)`
-  * `Get(url)`
-  * `Post(url, body)`
-  * `Put(url, body)`
-  * `SetHeader(key, value)`
 
-### PDF *(Planned)*
+### Decimal — Active, slot 9
 
-* **Purpose**: PDF generation.
-* **Functions**:
-  * TBD
+Rounding and fixed-place text formatting for Numeric values. Values remain IEEE 754 `float64`; this is not fixed-point arithmetic.
 
-### Random *(Implemented — Global Slot 6)*
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Format(value, places)` | Numeric and integer places from `0` through `1000` | String with exactly the requested digits after decimal point. |
+| `Round(value, places)` | Numeric and integer places from `-308` through `308` | Rounded Numeric; negative places round tens, hundreds, and so on. |
 
-* **Purpose**: Pseudo-random number generation and list selection.
-* **Implemented Functions**:
-  * `Chance(percentage)` — Return a Boolean with the supplied probability from `0` to `100`.
-  * `Choice(list)` — Return one list element, or `None` for an empty list.
-  * `Float()` — Return a number in `[0, 1)`.
-  * `Int(min, max)` — Return an integer in the inclusive range; reversed bounds are accepted.
-  * `Seed(number)` — Reset the shared generator using a finite signed 64-bit integer seed.
-  * `Shuffle(list)` — Return a shuffled copy of the list.
 
-### Sound *(Planned)*
+### Environment — Active, slot 10
 
-* **Purpose**: Audio playback for sound effects and basic background tracks.
-* **Functions**:
-  * `LoadSound(path)`
-  * `PlaySound(sound)`
-  * `SetVolume(sound, level)`
-  * `StopSound(sound)`
+Operating system and process environment information.
 
-### String *(Implemented — Global Slot 3)*
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Architecture()` | None | See `GetArch()`. |
+| `GetArch()` | None | Process architecture. |
+| `GetEnv(name)` | variable name | Environment variable value; missing-variable behavior to specify (`None` or empty String). |
+| `GetHomeDir()` | None | User home directory. |
+| `GetPlatform()` | None | Operating system name. |
+| `GetScriptDir()` | None | Active script directory, or working directory if script path unset. |
+| `GetTempDir()` | None | System temporary directory. |
+| `HomeDir()` | None | See `GetHomeDir()`. |
+| `NewLine()` | None | Platform newline sequence. |
+| `OS()` | None | See `GetPlatform()`. |
+| `ScriptDir()` | None | See `GetScriptDir()`. |
+| `SetEnv(name, value)` | variable name and value | Sets process environment variable; returns `None` or error. |
+| `TempDir()` | None | See `GetTempDir()`. |
 
-* **Purpose**: Basic Unicode-aware text manipulation.
-* **Implemented Functions**:
-  * `Chr(code)` — Return the one-code-point string for a Unicode code point.
-  * `FromNumeric(number)` — Convert a number to its decimal string representation.
-  * `IsNumeric(str)` — Return `True` when the trimmed string is a valid finite Numeric.
-  * `Join(list, delimiter)` — Join string representations of list elements.
-  * `Left(str, count)`, `Right(str, count)` — Return up to `count` Unicode code points from either end.
-  * `Len(str)` — Count Unicode code points.
-  * `Lower(str)`, `Upper(str)`
-  * `Mid(str, start [, length])` — Extract from a 1-based start position.
-  * `ParseNumeric(str)` — Parse a trimmed string as Numeric, or raise a runtime error if invalid.
-  * `Replace(str, target, replacement)` — Replace all occurrences.
-  * `Split(str, delimiter)` — Split into a list of strings.
-  * `Trim(str)` — Remove leading and trailing whitespace.
-  * `ToNumeric(str)` — Parse a string as a number; return `0` if it is not numeric. Kept for compatibility; prefer `TryToNumeric`/`ParseNumeric` for explicit validation.
-  * `TryToNumeric(str)` — Return a Struct `{Ok As Boolean, Value As Numeric}` without treating invalid input as `0`.
 
-### Struct *(Implemented — Global Slot 4)*
+### Map — Active, slot 11
 
-* **Purpose**: Basic reflection over struct values.
-* **Implemented Functions**:
-  * `HasKey(structInstance, keyName)` — Return whether the string key exists.
-  * `Keys(structInstance)` — Return the field names in lexicographic order.
+Immutable key-value collections. Supported keys are String, Numeric, and Boolean; composite keys are rejected. Entry order is insertion order.
 
-### System *(Implemented — Global Slot 0)*
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `ContainsKey(...)` | Map and supported key | See `Has(map, key)`. |
+| `Count(map)` | Map | See `Len(map)`. |
+| `Delete(...)` | Map and key | See `Remove(map, key)`. |
+| `Empty()` | None | Empty Map. |
+| `Entries(map)` | Map | List of Structs with `Key` and `Value`, in insertion order. |
+| `Get(map, key)` | Map and key | Value, or `None` if missing. |
+| `GetOr(map, key, defaultValue)` | Map, key, fallback | Value or fallback. |
+| `Has(map, key)` | Map and supported key | Boolean indicating key presence. |
+| `Keys(map)` | Map | List of keys in insertion order. |
+| `Len(map)` | Map | Number of entries. |
+| `Remove(map, key)` | Map and key | New Map without key. |
+| `Set(map, key, value)` | Map, key, value | New Map with key set. |
+| `Values(map)` | Map | List of values in insertion order. |
 
-* **Purpose**: Runtime error interception, process termination, and OS-level control.
-* **Implemented Functions**:
-  * `Exit(code)` — Stop script execution; the command-line runner exits with the supplied numeric status code. Exit requests are not passed to the runtime error handler.
-  * `SetErrorHandler(handlerFn)` — Register a global callback function or closure to intercept VM runtime faults.
-* **Planned Functions**:
-  * `Exec(command, args...)`
-  * `GetPID()`
-  * `Sleep(milliseconds)`
-  * `Spawn(command, args...)`
 
-### Testing *(Planned)*
+## Planned and candidate modules
 
-* **Purpose**: Software testing and assertion support.
-* **Functions**:
-  * *TBD*
+These modules extend the active core. The names and contracts below are the accepted design direction; resource lifetimes, error behavior, security, and platform constraints still need to be specified before implementation.
 
-### Time *(Implemented — Global Slot 8)*
+### Canvas — Reserved
 
-* **Purpose**: Millisecond timestamps and basic delays/formatting.
-* **Implemented Functions**:
-  * `Format(timestamp)` — Format a Unix-millisecond timestamp as `YYYY-MM-DD HH:MM:SS`.
-  * `Now()` — Return the current Unix timestamp in milliseconds.
-  * `Sleep(milliseconds)` — Suspend execution for the requested non-negative duration.
+Lightweight 2D drawing for games and visual output. Concise graphics names remain canonical; descriptive `Draw*` spellings are aliases.
 
-### XML *(Planned)*
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Box(x1, y1, x2, y2, color)` | corners and color | Draws rectangle. Fill/outline mode to specify. |
+| `Circle(x, y, radius, color)` | center, non-negative radius, color | Draws circle. |
+| `Clear([color])` | optional fill color | Clears canvas. |
+| `Cls([color])` | optional fill color | See `Clear([color])`. |
+| `Create(width, height)` | positive pixel dimensions | Canvas handle. |
+| `DrawCircle(...)` | center, non-negative radius, color | See `Circle(x, y, radius, color)`. |
+| `DrawRectangle(...)` | corners and color | See `Box(x1, y1, x2, y2, color)`. |
+| `Fill(color)` | color | Fills canvas. |
+| `Line(x1, y1, x2, y2, color)` | endpoints and color | Draws line; returns `None`. |
+| `Point(x, y, color)` | coordinate and color | Sets one pixel. |
+| `SetPixel(...)` | coordinate and color | See `Point(x, y, color)`. |
 
-* **Purpose**: Structured XML document parsing and querying.
-* **Functions**:
-  * `Parse(xmlString)`
-  * `Query(node, xpath)`
-  * `ToString(node)`
+### CSV — Planned
+
+Delimited text parsing and generation. Prefer in-memory operations first; streaming APIs can follow.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Parse(text [, options])` | CSV text and optional delimiter/header options | List of row Lists or row Structs. Specify quoting and malformed-row policy. |
+| `Read(text [, options])` | CSV text and optional delimiter/header options | See `Parse(text [, options])`. |
+| `ReadRow(stream)` *(Proposed)* | readable stream | Next row or end marker; resource API required. |
+| `Stringify(rows [, options])` | tabular Lists/Structs and optional format options | CSV text. |
+| `Write(rows [, options])` | tabular Lists/Structs and optional format options | See `Stringify(rows [, options])`. |
+| `WriteRow(stream, row)` *(Proposed)* | writable stream and row | Writes one escaped row. |
+
+
+### Database — Planned
+
+Embedded SQLite access with explicit connection and transaction lifetimes. Parameter binding must be the default for values.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `BeginTx(db)` | database handle | Transaction handle. |
+| `Close(db)` | database handle | Closes connection. |
+| `Commit(tx)` | transaction handle | Commits and closes transaction. |
+| `Connect(path)` | database path or `":memory:"` | See `Open(path)`. |
+| `Execute(db, sql, params...)` | handle, statement, bound parameters | Execution result (rows affected and inserted ID where applicable). |
+| `Open(path)` | database path or `":memory:"` | Database handle. |
+| `Query(db, sql, params...)` | handle, query, bound parameters | List of row Structs. |
+| `Rollback(tx)` | transaction handle | Rolls back and closes transaction. |
+
+### Debugging — Planned
+
+Inspection helpers for interactive development. Debug output should be controllable and not change program results.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Dump(...)` | any value and optional label | See `Inspect(value [, label])`. |
+| `Inspect(value [, label])` | any value and optional label | Writes readable representation to diagnostic output. |
+| `SetEnabled(enabled)` | Boolean | Enables or disables diagnostics. |
+| `Trace(message)` | text | Writes trace message when tracing is enabled. |
+
+### Email — Candidate
+
+SMTP email composition and sending. Credential storage, TLS, timeouts, and attachment size limits require explicit design.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `AttachFile(message, filePath)` | message and path | New/updated message with attachment. |
+| `ConfigureSMTP(host, port [, username, password])` | server and credentials | Configures sender; prefer a separate credential provider. |
+| `CreateMessage(to, subject, body [, options])` | recipients, subject, body, optional metadata | Message value. |
+| `Send(message)` | message | Delivery result or error. |
+
+### Forms — Reserved
+
+Platform GUI windows and controls. Event/callback model and lifecycle need to fit PLAIN closures.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `AddButton(window, label, onClick)` | window, caption, callback | Button handle. |
+| `AddTextBox(window [, initialText])` | window and optional initial text | Text box handle. |
+| `CreateWindow(title, width, height)` | title and dimensions | Window handle. |
+| `Show(window)` | window handle | Displays window; modal form returns on close. |
+| `ShowModal(window)` | window handle | See `Show(window)`. |
+
+### Image — Planned
+
+Load, save, resize, crop, and inspect raster images.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Crop(image, x, y, width, height)` | source rectangle | Cropped image. |
+| `GetPixel(image, x, y)` | image and coordinate | Color value. |
+| `Load(path)` | image path | Image handle. |
+| `Open(path)` | image path | See `Load(path)`. |
+| `Resize(image, width, height)` | image and positive dimensions | Resized image value/handle. |
+| `Save(image, path)` | image handle and destination path | Saves image. |
+| `SetPixel(image, x, y, color)` | image, coordinate, color | Updated image or mutation; choose one model consistently. |
+
+### Input — Planned
+
+Hardware state polling for games and interactive programs. Define key/button constants and polling cadence.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `GetJoystickAxis(joyId, axisId)` | device and axis identifiers | Numeric axis value with documented range. |
+| `GetMouseX()` | None | Pointer x coordinate. |
+| `GetMouseY()` | None | Pointer y coordinate. |
+| `IsKeyDown(keyCode)` | key code | Boolean current state. |
+| `IsMouseButtonDown(buttonCode)` | button code | Boolean current state. |
+| `KeyDown(...)` | key code | See `IsKeyDown(keyCode)`. |
+| `MouseButtonDown(...)` | button code | See `IsMouseButtonDown(buttonCode)`. |
+| `MouseX()` | None | See `GetMouseX()`. |
+| `MouseY()` | None | See `GetMouseY()`. |
+
+### JSON — Planned
+
+JSON parsing, serialization, and path access. Define mapping to PLAIN values and unsupported-value handling.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Decode(text)` | JSON text | See `Parse(text)`. |
+| `Encode(...)` | serializable PLAIN value and options | See `Stringify(value [, options])`. |
+| `GetPath(value, pathExpression)` | value and path expression | Nested value or `None`; path grammar to specify. |
+| `Parse(text)` | JSON text | PLAIN value; malformed input raises a useful error. |
+| `Stringify(value [, options])` | serializable PLAIN value and options | JSON text. |
+
+
+### Locale — Candidate
+
+Locale-aware formatting and locale discovery. Avoid implicit process-global changes; accept explicit locale identifiers.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Current()` | None | See `GetSystemLocale()`. |
+| `FormatCurrency(amount, localeCode [, currencyCode])` | amount, locale, optional currency | Currency string. |
+| `FormatDate(timestamp, localeCode [, options])` | timestamp, locale, optional date/time style | Localized date string. |
+| `FormatNumber(number, localeCode [, options])` | Numeric and locale | Formatted number string. |
+| `GetSystemLocale()` | None | Locale identifier. |
+
+### Log — Candidate
+
+Structured application logging with severity and optional output destination.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Debug(message [, fields])` | message and optional structured fields | Emits debug event when level permits. |
+| `Error(message [, fields])` | message and fields | Emits error event. |
+| `Info(message [, fields])` | message and fields | Emits informational event. |
+| `SetLevel(level)` | severity threshold | Sets minimum emitted level. |
+| `SetOutputFile(path)` | destination path | Routes log output to file. |
+| `Warn(message [, fields])` | message and fields | Emits warning event. |
+| `Warning(...)` | message and fields | See `Warn(message [, fields])`. |
+
+### Network — Planned
+
+HTTP client for API and web requests. Prefer one request API with explicit options, with verb helpers as readable aliases. Define timeouts, TLS validation, redirect, body, and response contracts.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Delete(url [, options])` | URL and options | DELETE response. |
+| `Get(url [, options])` | URL and options | GET response. |
+| `Post(url, body [, options])` | URL, body, options | POST response. |
+| `Put(url, body [, options])` | URL, body, options | PUT response. |
+| `Request(method, url [, options])` | HTTP method, URL, options (headers/body/timeout) | Response Struct with status, headers, and body. |
+| `SetHeader(key, value)` *(deprecate in favor of request options)* | header pair | Sets default header; scope/lifetime must be defined. |
+
+### PDF — Planned
+
+Create and inspect portable documents. Decide whether the first release is generation-only.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `AddPage(document [, pageSize])` | document and optional format | Adds page. |
+| `AddText(document, text, x, y [, options])` | document, text, coordinates, options | Adds positioned text. |
+| `Create(path [, pageSize])` | destination and optional page format | Document handle. |
+| `ReadText(path)` *(optional future)* | PDF path | Extracted text as String or page List. |
+| `Save(document)` | document handle | Writes document to configured path. |
+
+### Sound — Planned
+
+Playback of sound effects and basic background tracks.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `LoadSound(path)` | audio path | Sound handle. |
+| `Open(path)` | audio path | See `LoadSound(path)`. |
+| `Play(sound)` | sound handle | See `PlaySound(sound)`. |
+| `PlaySound(sound)` | sound handle | Starts playback. |
+| `SetVolume(sound, level)` | sound handle and documented level range | Sets playback volume. |
+| `Stop(sound)` | sound handle | See `StopSound(sound)`. |
+| `StopSound(sound)` | sound handle | Stops playback. |
+
+### Testing — Planned
+
+Small script-friendly assertion helpers. A test runner and reporting format may be layered on later.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Assert(condition [, message])` | Boolean and optional message | Raises test failure if false. |
+| `Equal(expected, actual [, message])` | values and optional message | Passes under PLAIN equality or reports mismatch. |
+| `NotEqual(expected, actual [, message])` | values and optional message | Passes when unequal. |
+| `Throws(action [, message])` | callback and optional message | Passes if callback raises runtime error. |
+
+### XML — Planned
+
+XML parsing and querying with a small node API. Define namespace and external-entity behavior safely.
+
+| Function | Parameters | Returns / behavior |
+|---|---|---|
+| `Decode(text)` | XML text | See `Parse(text)`. |
+| `Parse(text)` | XML text | Document/node value. |
+| `Query(node, expression)` | node and XPath expression | Matching node or List of nodes. |
+| `Select(...)` | node and XPath expression | See `Query(node, expression)`. |
+| `Serialize(...)` | node and optional formatting options | See `ToString(node [, options])`. |
+| `ToString(node [, options])` | node and optional formatting options | XML text. |
+
+## Cross-module design decisions to settle
+
+1. Specify `None`, empty List, missing Map key, and parse-failure behavior consistently.
+2. Define numeric edge cases for empty statistical Lists, division by zero, NaN/infinity, and integer conversion.
+3. Keep aliases stable and equivalent to their canonical functions. Add aliases when they improve readability or preserve familiar BASIC vocabulary.
+4. Define whether external resources (database, image, window, sound, process, stream) are mutable handles or immutable values, and provide explicit close/dispose operations where needed.
+5. Standardize option Structs for extensible APIs such as CSV, HTTP, locale formatting, and PDF.
+6. Add runnable examples after each library contract stabilizes, and keep them aligned with the runtime's actual syntax.
