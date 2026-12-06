@@ -1,0 +1,114 @@
+' Automated stress tests for the active List standard-library API.
+' Run with: go run ./cmd/plain examples/auto/list.plain
+
+Var checksPassed As Numeric = 0
+
+Struct SortCase
+    Name As String
+    Rank As Numeric
+End Struct
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Function CheckItems(actual As List, expected As List, label As String)
+    Check(List.Len(actual) == List.Len(expected), label + " length")
+    For i As Numeric = 1 To List.Len(expected)
+        Check(actual[i] == expected[i], label + " item " + String.FromNumeric(i))
+    End For
+End Function
+
+Function MakeSortCase(name As String, rank As Numeric) As SortCase
+    Var item As SortCase
+    item.Name = name
+    item.Rank = rank
+    Return item
+End Function
+
+Var empty As List = List.Empty()
+Var values As List = [3, 1, 2, 1]
+
+' Empty, length aliases, membership, and endpoint behavior.
+Check(List.Len(empty) == 0, "Empty and Len")
+Check(List.Count(empty) == 0, "Count alias")
+Check(List.Contains(empty, 1) == False, "Contains on empty list")
+Check(List.First(empty) == None, "First on empty list returns None")
+Check(List.Last(empty) == None, "Last on empty list returns None")
+Check(List.First(empty, "fallback") == "fallback", "First empty fallback")
+Check(List.Last(empty, 42) == 42, "Last empty fallback")
+Check(List.First(values) == 3, "First on non-empty list")
+Check(List.Last(values) == 1, "Last on non-empty list")
+Check(List.First(values, 99) == 3, "First ignores fallback when non-empty")
+Check(List.Last(values, 99) == 1, "Last ignores fallback when non-empty")
+Check(List.First([7]) == 7, "First on singleton")
+Check(List.Last([7]) == 7, "Last on singleton")
+
+' Membership and search are type-sensitive; Find returns the first 1-based match.
+Check(List.Contains(values, 2) == True, "Contains numeric match")
+Check(List.Contains(values, "2") == False, "Contains distinguishes numeric and string")
+Check(List.Contains(["a", "b"], "b") == True, "Contains string match")
+Check(List.Contains([True, False], False) == True, "Contains Boolean match")
+Check(List.Find(values, 1) == 2, "Find returns first duplicate index")
+Check(List.Find(values, 9) == 0, "Find missing numeric value")
+Check(List.Find(["red", "blue"], "blue") == 2, "Find string value")
+Check(List.Find(["red", "blue"], "green") == 0, "Find missing string value")
+
+' Transformations return independent lists and preserve the source.
+CheckItems(List.Append(values, 4), [3, 1, 2, 1, 4], "Append")
+CheckItems(List.Concat(values, [4, 5]), [3, 1, 2, 1, 4, 5], "Concat")
+CheckItems(List.Concat(empty, values), values, "Concat with empty left side")
+CheckItems(List.Concat(values, empty), values, "Concat with empty right side")
+CheckItems(List.Delete(values, 1), [1, 2, 1], "Delete first item")
+CheckItems(List.Delete(values, 2), [3, 2, 1], "Delete middle item")
+CheckItems(List.Delete(values, 4), [3, 1, 2], "Delete last item")
+CheckItems(List.Reverse(values), [1, 2, 1, 3], "Reverse")
+CheckItems(List.Update(values, 1, 8), [8, 1, 2, 1], "Update first item")
+CheckItems(List.Update(values, 4, 8), [3, 1, 2, 8], "Update last item")
+CheckItems(List.Clone(values), values, "Clone")
+CheckItems(values, [3, 1, 2, 1], "Transformations leave source unchanged")
+
+' Take, Skip, and Slice include empty, zero-length, and past-the-end boundaries.
+CheckItems(List.Take(values, 0), [], "Take zero")
+CheckItems(List.Take(values, 2), [3, 1], "Take prefix")
+CheckItems(List.Take(values, 10), values, "Take beyond length")
+CheckItems(List.Skip(values, 0), values, "Skip zero")
+CheckItems(List.Skip(values, 2), [2, 1], "Skip prefix")
+CheckItems(List.Skip(values, 10), [], "Skip beyond length")
+CheckItems(List.Slice(values, 1), values, "Slice from first item")
+CheckItems(List.Slice(values, 2, 2), [1, 2], "Slice middle range")
+CheckItems(List.Slice(values, 3, 10), [2, 1], "Slice truncates at end")
+CheckItems(List.Slice(values, 5), [], "Slice from one past end")
+CheckItems(List.Slice(values, 2, 0), [], "Slice zero length")
+CheckItems(List.Slice(empty, 1), [], "Slice empty list")
+
+' Sorting is stable, handles supported scalar types, and does not reorder inputs.
+CheckItems(List.Sort([]), [], "Sort empty list")
+CheckItems(List.Sort([3, 1, 2, 1]), [1, 1, 2, 3], "Sort ascending")
+CheckItems(List.SortAsc([3, 1, 2, 1]), [1, 1, 2, 3], "SortAsc alias")
+CheckItems(List.SortDesc([3, 1, 2, 1]), [3, 2, 1, 1], "Sort descending")
+CheckItems(List.Sort(["b", "a", "c"]), ["a", "b", "c"], "Sort strings")
+CheckItems(List.Sort([False, True, False]), [False, False, True], "Sort Booleans")
+CheckItems(values, [3, 1, 2, 1], "Sort leaves source unchanged")
+
+Var cases As List = [
+    MakeSortCase("middle", 2),
+    MakeSortCase("first", 1),
+    MakeSortCase("second", 1)
+]
+Var byRank As List = List.SortBy(cases, "Rank")
+Var byRankDesc As List = List.SortBy(cases, "Rank", "Desc")
+Check(List.Len(byRank) == 3, "SortBy result length")
+Check(byRank[1].Name == "first", "SortBy ascending first stable tie")
+Check(byRank[2].Name == "second", "SortBy ascending second stable tie")
+Check(byRank[3].Name == "middle", "SortBy ascending final item")
+Check(byRankDesc[1].Name == "middle", "SortBy descending first item")
+Check(byRankDesc[2].Name == "first", "SortBy descending first stable tie")
+Check(byRankDesc[3].Name == "second", "SortBy descending second stable tie")
+Check(cases[1].Name == "middle", "SortBy leaves source unchanged")
+
+Console.PrintLine("PASS: List (" + String.FromNumeric(checksPassed) + " checks)")
