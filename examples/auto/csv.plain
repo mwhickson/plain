@@ -1,0 +1,53 @@
+' Automated stress tests for the active CSV standard-library API.
+' Run with: go run ./cmd/plain examples/auto/csv.plain
+
+Var checksPassed As Numeric = 0
+Var lf As String = String.Chr(10)
+Var quote As String = String.Chr(34)
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Var source As String = "Name,Note" + lf +
+    "Ada," + quote + "a,b" + quote + lf +
+    "Lin," + quote + "two" + lf + "lines" + quote + lf
+Var headerOptions As Map = Map.Set(Map.Empty(), "Header", True)
+Var parsed As List = CSV.Read(source, headerOptions)
+Check(List.Len(parsed) == 2, "Read alias returns data records")
+Check(parsed[1].Name == "Ada", "Header mode creates Struct rows")
+Check(parsed[1].Note == "a,b", "quoted delimiter stays inside field")
+Check(parsed[2].Note == "two" + lf + "lines", "quoted newline stays inside field")
+Check(CSV.Write(parsed, headerOptions) == source, "Write alias round-trips header rows")
+
+Var delimiterOptions As Map = Map.Set(Map.Empty(), "Delimiter", ";")
+Var delimited As List = CSV.Parse("left;right" + lf + "1;2", delimiterOptions)
+Check(delimited[2][1] == "1", "custom delimiter")
+
+Var headerAndDelimiter As Map = Map.Set(delimiterOptions, "Header", True)
+Var records As List = CSV.Parse("Name;Age" + lf + "Ada;36", headerAndDelimiter)
+Check(records[1].Age == "36", "header mode with custom delimiter")
+Check(CSV.Stringify(records, headerAndDelimiter) == "Age;Name" + lf + "36;Ada" + lf,
+    "Struct field order is deterministic")
+
+Var rows As List = [["a", "b"], ["x,y", "line1" + lf + "line2"], [None, ""]]
+Var rendered As String = CSV.Stringify(rows)
+Check(rendered == "a,b" + lf + quote + "x,y" + quote + "," +
+    quote + "line1" + lf + "line2" + quote + lf + "," + lf,
+    "Stringify escapes delimiters and embedded newlines")
+Check(CSV.Parse(rendered) == [["a", "b"], ["x,y", "line1" + lf + "line2"], ["", ""]],
+    "Stringify output parses back to scalar fields")
+Var quoteRows As List = [["He said " + quote + "hi" + quote]]
+Var quoteCsv As String = CSV.Stringify(quoteRows)
+Check(quoteCsv == quote + "He said " + quote + quote + "hi" + quote + quote + quote + lf,
+    "Stringify doubles quotes inside quoted fields")
+Check(CSV.Parse(quoteCsv) == quoteRows, "doubled quote fields parse back")
+Check(CSV.Parse("", headerOptions) == [], "empty input with headers returns empty List")
+Check(CSV.Stringify([]) == "", "empty rows stringify to empty text")
+
+Console.PrintLine("PASS: CSV (" + String.FromNumeric(checksPassed) + " checks)")
+System.Exit(0)

@@ -81,7 +81,7 @@ Compiler and parser errors carry the 1-based source line from the token or AST n
 
 To avoid complex FFI bindings or dynamic linker overhead, PLAIN implements standard library modules as native `ValStruct` maps populated with `ValBuiltin` functions:
 
-1. **Compiler Pre-Registration:** During `compiler.New()`, module names are registered into the global symbol table before user code is compiled, using the ordered `modules.StandardModules()` registry. The current modules occupy slots `0..10`; the remaining reserved standard-library slots run through `29`.
+1. **Compiler Pre-Registration:** During `compiler.New()`, module names are registered into the global symbol table before user code is compiled, using the ordered `modules.StandardModules()` registry. The current modules occupy slots `0..12`; the remaining reserved standard-library slots run through `29`.
 2. **VM Slot Seeding:** During `vm.NewVM()`, the VM instantiates the same registry and binds each module to its corresponding index in `vm.globals`. User globals start at slot `30`.
 3. **Uniform Invocation:** Because modules are standard `ValStruct` values holding `ValBuiltin` entries, calling `Console.Print("Hi")` compiles to standard `OpLoadVar 1` $\rightarrow$ `OpGetProperty "Print"` $\rightarrow$ `OpPushConst "Hi"` $\rightarrow$ `OpCall 1`. No special bytecode instructions are needed for standard library calls.
 

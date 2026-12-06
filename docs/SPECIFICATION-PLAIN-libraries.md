@@ -33,7 +33,7 @@ Modules are global Struct namespaces registered at compile time and bound to low
 | Environment | Active | 10 | Process environment and paths |
 | Map | Active | 11 | Ordered immutable key-value collections |
 | Canvas | Reserved | — | 2D drawing |
-| CSV | Planned | — | Delimited tabular data |
+| CSV | Active | 12 | Delimited tabular data |
 | Database | Planned | — | Embedded relational persistence |
 | Debugging | Planned | — | Runtime inspection |
 | Email | Candidate | — | SMTP messaging |
@@ -347,18 +347,16 @@ Lightweight 2D drawing for games and visual output. Concise graphics names remai
 | `Point(x, y, color)` | coordinate and color | Sets one pixel. |
 | `SetPixel(...)` | coordinate and color | See `Point(x, y, color)`. |
 
-### CSV — Planned
+### CSV — Active, slot 12
 
-Delimited text parsing and generation. Prefer in-memory operations first; streaming APIs can follow.
+In-memory delimited text parsing and generation. `Parse` returns row Lists by default, or row Structs when `Header` is true; parsed fields are always Strings, with no type inference. `Stringify` accepts homogeneous row Lists or Structs. Struct fields are written in sorted key order for deterministic output; setting `Header` writes those field names as the first record. Options are a Map with optional `Delimiter` (one non-quote, non-line-break character) and `Header` (Boolean). Unknown options and invalid option types are errors. Parsing uses strict CSV quoting, ignores blank lines, preserves uneven rows without headers, and requires every data row to match the header width when headers are enabled. Empty or duplicate headers are errors. Stringify writes LF record endings, serializes `None` as an empty field, and accepts only scalar field values.
 
 | Function | Parameters | Returns / behavior |
 |---|---|---|
-| `Parse(text [, options])` | CSV text and optional delimiter/header options | List of row Lists or row Structs. Specify quoting and malformed-row policy. |
-| `Read(text [, options])` | CSV text and optional delimiter/header options | See `Parse(text [, options])`. |
-| `ReadRow(stream)` *(Proposed)* | readable stream | Next row or end marker; resource API required. |
-| `Stringify(rows [, options])` | tabular Lists/Structs and optional format options | CSV text. |
-| `Write(rows [, options])` | tabular Lists/Structs and optional format options | See `Stringify(rows [, options])`. |
-| `WriteRow(stream, row)` *(Proposed)* | writable stream and row | Writes one escaped row. |
+| `Parse(text [, options])` | CSV text and optional Map options | List of row Lists, or row Structs when `Header` is true. Malformed CSV raises an error. |
+| `Read(text [, options])` | CSV text and optional Map options | See `Parse(text [, options])`. |
+| `Stringify(rows [, options])` | List of row Lists or Structs and optional Map options | CSV text. Struct rows require identical field sets; `Header` emits sorted field names. |
+| `Write(rows [, options])` | List of row Lists or Structs and optional Map options | See `Stringify(rows [, options])`. |
 
 
 ### Database — Planned
