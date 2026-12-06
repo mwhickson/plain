@@ -18,6 +18,8 @@ const (
 	ValNumeric
 	ValString
 	ValStruct
+	ValDatabase
+	ValTransaction
 )
 
 type BuiltinFunction func(args []Value) (Value, error)
@@ -195,6 +197,8 @@ func (v Value) MatchesTypeName(typeName string) bool {
 	switch typeName {
 	case "Boolean":
 		return v.Type == ValBoolean
+	case "Database":
+		return v.Type == ValDatabase
 	case "List":
 		return v.Type == ValList
 	case "Map":
@@ -205,6 +209,8 @@ func (v Value) MatchesTypeName(typeName string) bool {
 		return v.Type == ValNumeric
 	case "String":
 		return v.Type == ValString
+	case "Transaction":
+		return v.Type == ValTransaction
 	default:
 		return true // Custom structs or untyped can pass for now
 	}
@@ -270,6 +276,10 @@ func (v Value) String() string {
 			pairs = append(pairs, k+": "+val.String())
 		}
 		return "{" + strings.Join(pairs, ", ") + "}"
+	case ValDatabase:
+		return "<database>"
+	case ValTransaction:
+		return "<transaction>"
 	default:
 		return "Unknown"
 	}
@@ -299,6 +309,10 @@ func (vt ValueType) String() string {
 		return "String"
 	case ValStruct:
 		return "Struct"
+	case ValDatabase:
+		return "Database"
+	case ValTransaction:
+		return "Transaction"
 	default:
 		return "Unknown"
 	}

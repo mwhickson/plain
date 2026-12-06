@@ -26,5 +26,6 @@ func StandardModules() []StandardModule {
 		{Name: "CSV", Value: GetCSVModule()},
 		{Name: "JSON", Value: GetJSONModule()},
 		{Name: "Testing", Value: GetTestingModule()},
+		{Name: "Database", Value: GetDatabaseModule()},
 	}
 }

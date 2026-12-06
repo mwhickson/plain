@@ -1,0 +1,75 @@
+' Automated stress tests for the active Database standard-library API.
+' Run with: go run ./cmd/plain examples/auto/database.plain
+
+Var checksPassed As Numeric = 0
+
+Struct ExecuteResult
+    RowsAffected As Numeric
+    LastInsertID As Numeric
+End Struct
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Function InvalidQuery()
+    Database.Query(db, "SELECT FROM")
+End Function
+
+Function DuplicateColumns()
+    Database.Query(db, "SELECT 1 AS duplicate, 2 AS duplicate")
+End Function
+
+Function BlobQuery()
+    Database.Query(db, "SELECT x'0102' AS data")
+End Function
+
+Function QueryClosedDatabase()
+    Database.Query(db, "SELECT 1")
+End Function
+
+Var db As Database = Database.Open(":memory:")
+Check(db == db, "Open returns a Database handle")
+Check(Database.Execute(db, "CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, score REAL, enabled INTEGER, note TEXT)").RowsAffected == 0,
+    "Execute creates a table")
+Var inserted As ExecuteResult = Database.Execute(db,
+    "INSERT INTO people(name, score, enabled, note) VALUES (?, ?, ?, ?)",
+    "O'Connor", 12.5, True, None)
+Check(inserted.RowsAffected == 1, "Execute reports affected rows")
+Check(inserted.LastInsertID == 1, "Execute reports inserted ID")
+
+' Bound String values stay data even when they contain SQL syntax.
+Var rows As List = Database.Query(db,
+    "SELECT id AS Id, name AS Name, score AS Score, enabled AS Enabled, note AS Note FROM people WHERE name = ?",
+    "O'Connor")
+Check(List.Len(rows) == 1, "Query returns one matching row")
+Check(rows[1].Id == 1, "SQLite integer maps to Numeric")
+Check(rows[1].Name == "O'Connor", "bound String parameter")
+Check(rows[1].Score == 12.5, "SQLite real maps to Numeric")
+Check(rows[1].Enabled == 1, "Boolean parameter maps to SQLite integer")
+Check(rows[1].Note == None, "None parameter maps to SQL NULL")
+
+' Transactions may execute statements and either roll back or commit.
+Var rolledBack As Transaction = Database.BeginTx(db)
+Database.Execute(rolledBack, "INSERT INTO people(name) VALUES (?)", "discard")
+Check(Database.Rollback(rolledBack) == None, "Rollback returns None")
+Check(List.Len(Database.Query(db, "SELECT id FROM people")) == 1, "Rollback discards changes")
+
+Var committed As Transaction = Database.BeginTx(db)
+Database.Execute(committed, "INSERT INTO people(name) VALUES (?)", "persist")
+Check(Database.Commit(committed) == None, "Commit returns None")
+Check(List.Len(Database.Query(db, "SELECT id FROM people")) == 2, "Commit persists changes")
+
+Check(Testing.Throws(InvalidQuery, "bad SQL"), "Query errors are raised")
+Check(Testing.Throws(DuplicateColumns, "duplicate columns"), "duplicate query columns are rejected")
+Check(Testing.Throws(BlobQuery, "BLOB values are not supported"), "BLOB results are rejected")
+
+Check(Database.Close(db) == None, "Close returns None")
+Check(Testing.Throws(QueryClosedDatabase, "database is closed"), "closed handle is rejected")
+
+Console.PrintLine("PASS: Database (" + String.FromNumeric(checksPassed) + " checks)")
+System.Exit(0)

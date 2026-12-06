@@ -34,7 +34,7 @@ Modules are global Struct namespaces registered at compile time and bound to low
 | Map | Active | 11 | Ordered immutable key-value collections |
 | Canvas | Reserved | — | 2D drawing |
 | CSV | Active | 12 | Delimited tabular data |
-| Database | Planned | — | Embedded relational persistence |
+| Database | Active | 15 | Embedded SQLite persistence |
 | Debugging | Planned | — | Runtime inspection |
 | Email | Candidate | — | SMTP messaging |
 | Forms | Reserved | — | Desktop GUI |
@@ -47,7 +47,6 @@ Modules are global Struct namespaces registered at compile time and bound to low
 | Network | Planned | — | HTTP requests |
 | PDF | Planned | — | PDF generation and reading |
 | Sound | Planned | — | Audio playback |
-| Testing | Planned | — | Assertions and test helpers |
 | XML | Planned | — | XML parsing and querying |
 
 ## Active modules
@@ -326,9 +325,9 @@ Immutable key-value collections. Supported keys are String, Numeric, and Boolean
 | `Values(map)` | Map | List of values in insertion order. |
 
 
-## Planned and candidate modules
+## Additional modules
 
-These modules extend the active core. The names and contracts below are the accepted design direction; resource lifetimes, error behavior, security, and platform constraints still need to be specified before implementation.
+These modules extend the active core. Their headings identify active additions, planned work, candidates, and reserved APIs. Resource lifetimes, error behavior, security, and platform constraints still need to be specified where the implementation remains planned.
 
 ### Canvas — Reserved
 
@@ -360,11 +359,11 @@ In-memory delimited text parsing and generation. `Parse` returns row Lists by de
 | `Write(rows [, options])` | List of row Lists or Structs and optional Map options | See `Stringify(rows [, options])`. |
 
 
-### Database — Planned
+### Database — Active, slot 15
 
 Embedded SQLite access with explicit connection and transaction lifetimes. Parameter binding must be the default for values.
 
-The initial implementation should support `:memory:` and file-backed SQLite databases, bound parameters for text, numeric, boolean, and `None` values, row Structs, transaction handles, and explicit close/commit/rollback operations. It should not infer application types from column declarations; `NULL` maps to `None`, text maps to `String`, integer and real values map to `Numeric`, and blobs need a separate type or deferred unsupported-value contract. SQL errors must include the operation and preserve the underlying SQLite message.
+The CGo-free `modernc.org/sqlite` driver supports `:memory:` and file-backed SQLite databases. File-backed databases use WAL journaling by default; in-memory databases use SQLite's memory journal mode. Bound parameters support String, Numeric, Boolean, and None. Query returns row Structs and does not infer application types from declared column types: `NULL` maps to `None`, text maps to String, and integer/real values map to Numeric. BLOB results and composite parameters are rejected. Numeric values remain IEEE 754 `float64`, so large SQLite integers can lose precision. Connection and transaction handles are explicit values; transactions can be used with Query/Execute and must be committed or rolled back. SQL errors include the operation and preserve the underlying SQLite message.
 
 | Function | Parameters | Returns / behavior |
 |---|---|---|
@@ -372,10 +371,12 @@ The initial implementation should support `:memory:` and file-backed SQLite data
 | `Close(db)` | database handle | Closes connection. |
 | `Commit(tx)` | transaction handle | Commits and closes transaction. |
 | `Connect(path)` | database path or `":memory:"` | See `Open(path)`. |
-| `Execute(db, sql, params...)` | handle, statement, bound parameters | Execution result (rows affected and inserted ID where applicable). |
+| `Execute(dbOrTx, sql, params...)` | Database or Transaction handle, statement, bound parameters | Struct with rows affected and inserted ID where applicable. |
 | `Open(path)` | database path or `":memory:"` | Database handle. |
-| `Query(db, sql, params...)` | handle, query, bound parameters | List of row Structs. |
+| `Query(dbOrTx, sql, params...)` | Database or Transaction handle, query, bound parameters | List of row Structs. Duplicate column names and BLOB results raise errors. |
 | `Rollback(tx)` | transaction handle | Rolls back and closes transaction. |
+
+`Execute` accepts either a Database or Transaction handle and returns a Struct with `RowsAffected` (Numeric) and `LastInsertID` (Numeric, or None when unavailable). Parameters are passed positionally using SQLite `?` placeholders. `Close` closes only a Database handle; use Commit or Rollback to end each transaction.
 
 ### Debugging — Planned
 
@@ -553,9 +554,9 @@ XML parsing and querying with a small node API. Define namespace and external-en
 
 ### Recommended implementation sequence
 
-1. **Testing**: Add small assertion helpers first. This should reuse PLAIN runtime error handling and value equality, and should be exercised by runnable `examples/auto` scripts.
-2. **Database**: Bring up SQLite with explicit `Open`, `Close`, `Query`, `Execute`, transaction, and parameter-binding contracts. Database handles and transactions should have explicit lifetimes; PLAIN values should only leave the module as copies or immutable row values.
-3. **Network**: Add a small HTTP client after the data and resource contracts are stable. Start with GET, POST, PUT, DELETE, headers, timeout, redirect, TLS, and a common response Struct.
+1. **Testing — active**: Assertion helpers reuse PLAIN runtime error handling and deep value equality; `examples/auto/testing.plain` exercises them. A separate test runner/reporting layer can follow later.
+2. **Database — active**: CGo-free SQLite provides `:memory:` and file-backed connections, WAL for files, bound parameters, row Structs, and explicit transactions.
+3. **Network — next**: Add a small HTTP client after the data and resource contracts are stable. Start with GET, POST, PUT, DELETE, headers, timeout, redirect, TLS, and a common response Struct.
 4. **XML**: Follow JSON with a conservative parser/serializer and no external entities.
 5. **Debugging, Log, and Locale**: Add runtime and application support once Testing and resource-handle conventions are established.
 6. **Image, Sound, PDF, Canvas, Input, and Forms**: Defer until the process, callback, handle, rendering, and event-lifetime models are settled. These can be split into generation-only or lightweight subsets where useful.
