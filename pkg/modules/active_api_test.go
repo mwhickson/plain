@@ -26,6 +26,7 @@ func TestActiveModuleExportSurface(t *testing.T) {
 		"Environment": {"Architecture", "GetArch", "GetEnv", "GetHomeDir", "GetPlatform", "GetScriptDir", "GetTempDir", "HomeDir", "NewLine", "OS", "ScriptDir", "SetEnv", "TempDir"},
 		"Map":         {"ContainsKey", "Count", "Delete", "Empty", "Entries", "Get", "GetOr", "Has", "Keys", "Len", "Remove", "Set", "Values"},
 		"CSV":         {"Parse", "Read", "Stringify", "Write"},
+		"JSON":        {"Decode", "Encode", "GetPath", "Parse", "Stringify"},
 	}
 	for _, module := range StandardModules() {
 		exports := module.Value.Obj.(map[string]value.Value)

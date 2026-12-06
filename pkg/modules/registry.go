@@ -24,5 +24,6 @@ func StandardModules() []StandardModule {
 		{Name: "Environment", Value: GetEnvironmentModule()},
 		{Name: "Map", Value: GetMapModule()},
 		{Name: "CSV", Value: GetCSVModule()},
+		{Name: "JSON", Value: GetJSONModule()},
 	}
 }

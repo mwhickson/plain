@@ -438,15 +438,17 @@ Hardware state polling for games and interactive programs. Define key/button con
 | `MouseX()` | None | See `GetMouseX()`. |
 | `MouseY()` | None | See `GetMouseY()`. |
 
-### JSON — Planned
+### JSON — Active
 
-JSON parsing, serialization, and path access. Define mapping to PLAIN values and unsupported-value handling.
+JSON parsing, serialization, and path access.
+
+JSON objects map to `Struct`, arrays map to `List`, strings map to `String`, booleans map to `Boolean`, numbers map to `Numeric`, and `null` maps to `None`. Because PLAIN currently represents `Numeric` values as IEEE 754 `float64`, JSON integers outside exact `float64` range are not guaranteed to round-trip exactly. Stringify rejects non-finite Numeric values and unsupported PLAIN values.
 
 | Function | Parameters | Returns / behavior |
 |---|---|---|
 | `Decode(text)` | JSON text | See `Parse(text)`. |
 | `Encode(...)` | serializable PLAIN value and options | See `Stringify(value [, options])`. |
-| `GetPath(value, pathExpression)` | value and path expression | Nested value or `None`; path grammar to specify. |
+| `GetPath(value, pathExpression)` | value and path expression | Nested value or `None`. Supports dot keys and bracket access, such as `$.users[0].name`, `[0]`, and `["key"]`. |
 | `Parse(text)` | JSON text | PLAIN value; malformed input raises a useful error. |
 | `Stringify(value [, options])` | serializable PLAIN value and options | JSON text. |
 

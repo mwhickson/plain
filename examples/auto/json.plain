@@ -1,0 +1,115 @@
+' Automated stress tests for the active JSON standard-library API.
+' Run with: go run ./cmd/plain examples/auto/json.plain
+
+Var checksPassed As Numeric = 0
+Var quote As String = String.Chr(34)
+Var lf As String = String.Chr(10)
+
+Struct JsonAddress
+    city As String
+    postal As Numeric
+End Struct
+
+Struct JsonPayload
+    name As String
+    active As Boolean
+    score As Numeric
+    tags As List
+    missing As String
+    address As JsonAddress
+End Struct
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Function CheckParseError(errorMessage As String)
+    Check(String.InStr(errorMessage, "JSON.Parse() failed") > 0, "Parse reports malformed JSON")
+    Console.PrintLine("PASS: JSON (" + String.FromNumeric(checksPassed) + " checks)")
+    System.Exit(0)
+End Function
+
+' Parse/Decode both map JSON values into PLAIN values.
+Var source As String = "{" + quote + "name" + quote + ":" + quote + "Ada" + quote +
+    "," + quote + "active" + quote + ":true," + quote + "score" + quote + ":12.5," +
+    quote + "tags" + quote + ":[" + quote + "go" + quote + "," + quote + "plain" + quote +
+    "]," + quote + "missing" + quote + ":null," + quote + "address" + quote + ":{" +
+    quote + "city" + quote + ":" + quote + "London" + quote + "," +
+    quote + "postal" + quote + ":42}}"
+Var parsed As JsonPayload = JSON.Parse(source)
+Check(parsed.name == "Ada", "object String field")
+Check(parsed.active == True, "object Boolean field")
+Check(parsed.score == 12.5, "object Numeric field")
+Check(parsed.missing == None, "JSON null maps to None")
+Check(List.Len(parsed.tags) == 2, "array maps to List")
+Check(parsed.tags[1] == "go" And parsed.tags[2] == "plain", "array values")
+Check(parsed.address.city == "London", "nested Struct field")
+Check(parsed.address.postal == 42, "nested Numeric field")
+Check(JSON.Decode(source).name == "Ada", "Decode alias")
+
+Var primitives As List = [JSON.Parse("null"), JSON.Parse("true"), JSON.Parse("false"),
+    JSON.Parse("42"), JSON.Parse("-12.25"), JSON.Parse(quote + "héllo" + quote)]
+Check(primitives[1] == None, "Parse null primitive")
+Check(primitives[2] == True, "Parse true primitive")
+Check(primitives[3] == False, "Parse false primitive")
+Check(primitives[4] == 42, "Parse Numeric primitive")
+Check(primitives[5] == -12.25, "Parse negative Numeric primitive")
+Check(primitives[6] == "héllo", "Parse Unicode String primitive")
+Var mixed As List = JSON.Parse("[1," + quote + "two" + quote + ",true,null," +
+    "{" + quote + "ok" + quote + ":false}]")
+Check(mixed[2] == "two", "mixed array String element")
+Check(mixed[4] == None, "mixed array null element")
+Check(mixed[5].ok == False, "mixed array object element")
+
+' Stringify/Encode preserve PLAIN values and use compact JSON by default.
+Var payload As JsonPayload
+payload.name = "Ada"
+payload.count = 2
+payload.active = True
+payload.tags = ["go", "plain"]
+payload.missing = None
+Var compact As String = JSON.Stringify(payload)
+Check(String.InStr(compact, quote + "name" + quote + ":" + quote + "Ada" + quote) > 0, "Stringify String field")
+Check(String.InStr(compact, quote + "count" + quote + ":2") > 0, "Stringify Numeric field")
+Check(String.InStr(compact, quote + "active" + quote + ":true") > 0, "Stringify Boolean field")
+Check(String.InStr(compact, quote + "missing" + quote + ":null") > 0, "Stringify None field")
+Check(String.InStr(compact, "[" + quote + "go" + quote + "," + quote + "plain" + quote + "]") > 0, "Stringify List")
+Check(JSON.Parse(JSON.Encode(payload)).name == "Ada", "Encode alias")
+Check(JSON.Parse(JSON.Stringify(payload)).name == "Ada", "Stringify round trip")
+
+Var mapPayload As Map = Map.Set(Map.Empty(), "b", 2)
+mapPayload = Map.Set(mapPayload, "a", "first")
+Check(JSON.Stringify(mapPayload) == "{" + quote + "a" + quote + ":" + quote + "first" + quote +
+    "," + quote + "b" + quote + ":2}",
+    "String Stringify preserves Map insertion order")
+
+Var prettyOptions As Map = Map.Set(Map.Empty(), "Pretty", True)
+Var pretty As String = JSON.Stringify(["one", "two"], prettyOptions)
+Check(pretty == "[" + lf + "  " + quote + "one" + quote + "," + lf +
+    "  " + quote + "two" + quote + lf + "]", "Pretty option")
+Var indentOptions As Map = Map.Set(prettyOptions, "Indent", String.Chr(9))
+Check(JSON.Stringify(["one"], indentOptions) == "[" + lf + String.Chr(9) +
+    quote + "one" + quote + lf + "]", "Indent option")
+
+' GetPath supports $ dot notation, bracket indexes, and bracket keys.
+Var root As Struct = JSON.Parse(source)
+Check(JSON.GetPath(root, "$.name") == "Ada", "GetPath root dot key")
+Check(JSON.GetPath(root, "$.address.city") == "London", "GetPath nested dot key")
+Check(JSON.GetPath(root, "$.tags[1]") == "plain", "GetPath array index")
+Check(JSON.GetPath(root, "address[" + quote + "postal" + quote + "]") == 42, "GetPath bracket key")
+Check(JSON.GetPath(root, "tags[9]") == None, "GetPath out of range")
+Check(JSON.GetPath(root, "missing.deep") == None, "GetPath missing key")
+
+' JSON numbers stay within PLAIN Numeric semantics.
+Check(JSON.Parse("9007199254740992") == 9007199254740992,
+    "large JSON Number maps to Numeric")
+
+' Malformed JSON is an error rather than a partial success value.
+System.SetErrorHandler(CheckParseError)
+Var malformed As JsonPayload = JSON.Parse("{" + quote + "name" + quote + ":")
+Console.PrintLine("FAIL: JSON.Parse accepted malformed JSON")
+System.Exit(1)
