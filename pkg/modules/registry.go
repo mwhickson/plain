@@ -28,5 +28,6 @@ func StandardModules() []StandardModule {
 		{Name: "Testing", Value: GetTestingModule()},
 		{Name: "Database", Value: GetDatabaseModule()},
 		{Name: "Network", Value: GetNetworkModule()},
+		{Name: "XML", Value: GetXMLModule()},
 	}
 }

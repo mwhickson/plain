@@ -47,7 +47,7 @@ Modules are global Struct namespaces registered at compile time and bound to low
 | Network | Active | 16 | HTTP client |
 | PDF | Planned | — | PDF generation and reading |
 | Sound | Planned | — | Audio playback |
-| XML | Planned | — | XML parsing and querying |
+| XML | Active | 17 | XML parsing, querying, serialization |
 
 ## Active modules
 
@@ -536,18 +536,20 @@ Small script-friendly assertion helpers. A test runner and reporting format may 
 | `NotEqual(expected, actual [, message])` | values and optional message | Passes when unequal. |
 | `Throws(action [, message])` | callback and optional message | Passes if callback raises runtime error. |
 
-### XML — Planned
+### XML — Active, slot 17
 
-XML parsing and querying with a small node API. Define namespace and external-entity behavior safely.
+`Parse`/`Decode` return an opaque `XMLNode` document handle. Parsing is strict, requires one root element, limits element nesting to 1024 levels, and never resolves external entities; all DTD/directive declarations are rejected, while the five predefined XML entities are supported. Namespace declarations are parsed and retained. Query expressions are a deliberately small XPath-like subset: child `/`, descendant `//`, element names, `*`, `text()`, `@attribute`, 1-based numeric predicates, and attribute-equality predicates. Unprefixed names match local names across namespaces; `Q{URI}local` performs an exact namespace match. Prefix-based XPath namespace bindings and other XPath features are not supported. A single result is returned as an `XMLNode` or String, multiple results as a List, and no results as None. Serialization normalizes XML formatting and namespace prefixes.
+
+`Serialize`/`ToString` accept an optional Map with `Pretty` (Boolean, default false) and `Indent` (String, default two spaces).
 
 | Function | Parameters | Returns / behavior |
 |---|---|---|
 | `Decode(text)` | XML text | See `Parse(text)`. |
-| `Parse(text)` | XML text | Document/node value. |
-| `Query(node, expression)` | node and XPath expression | Matching node or List of nodes. |
-| `Select(...)` | node and XPath expression | See `Query(node, expression)`. |
-| `Serialize(...)` | node and optional formatting options | See `ToString(node [, options])`. |
-| `ToString(node [, options])` | node and optional formatting options | XML text. |
+| `Parse(text)` | XML text | XMLNode document; malformed input and DTD/directives raise errors. |
+| `Query(node, expression)` | XMLNode and supported path expression | Single XMLNode/String, List of results, or None. |
+| `Select(node, expression)` | XMLNode and supported path expression | See `Query(node, expression)`. |
+| `Serialize(node [, options])` | XMLNode and optional formatting Map | See `ToString(node [, options])`. |
+| `ToString(node [, options])` | XMLNode and optional formatting Map | XML text. |
 
 ## Cross-module design decisions to settle
 
@@ -556,7 +558,7 @@ XML parsing and querying with a small node API. Define namespace and external-en
 1. **Testing — active**: Assertion helpers reuse PLAIN runtime error handling and deep value equality; `examples/auto/testing.plain` exercises them. A separate test runner/reporting layer can follow later.
 2. **Database — active**: CGo-free SQLite provides `:memory:` and file-backed connections, WAL for files, bound parameters, row Structs, and explicit transactions.
 3. **Network — active**: Request-scoped headers, query, body, timeout, redirect, and TLS options with one consistent response Struct.
-4. **XML — next**: Follow JSON with a conservative parser/serializer and no external entities.
+4. **XML — active**: Strict parsing without DTDs or entity resolution, a documented XPath-like query subset, and normalized serialization.
 5. **Debugging, Log, and Locale**: Add runtime and application support once Testing and resource-handle conventions are established.
 6. **Image, Sound, PDF, Canvas, Input, and Forms**: Defer until the process, callback, handle, rendering, and event-lifetime models are settled. These can be split into generation-only or lightweight subsets where useful.
 

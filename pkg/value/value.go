@@ -20,6 +20,7 @@ const (
 	ValStruct
 	ValDatabase
 	ValTransaction
+	ValXMLNode
 )
 
 type BuiltinFunction func(args []Value) (Value, error)
@@ -211,6 +212,8 @@ func (v Value) MatchesTypeName(typeName string) bool {
 		return v.Type == ValString
 	case "Transaction":
 		return v.Type == ValTransaction
+	case "XMLNode":
+		return v.Type == ValXMLNode
 	default:
 		return true // Custom structs or untyped can pass for now
 	}
@@ -280,6 +283,8 @@ func (v Value) String() string {
 		return "<database>"
 	case ValTransaction:
 		return "<transaction>"
+	case ValXMLNode:
+		return "<xml node>"
 	default:
 		return "Unknown"
 	}
@@ -313,6 +318,8 @@ func (vt ValueType) String() string {
 		return "Database"
 	case ValTransaction:
 		return "Transaction"
+	case ValXMLNode:
+		return "XMLNode"
 	default:
 		return "Unknown"
 	}

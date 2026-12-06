@@ -1,0 +1,50 @@
+' Automated contract tests for the active XML standard-library API.
+' Run with: go run ./cmd/plain examples/auto/xml.plain
+
+Var checksPassed As Numeric = 0
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Function ExternalDTD()
+    XML.Parse("<!DOCTYPE root SYSTEM 'file:///private/data'><root/>")
+End Function
+
+Function InvalidIndex()
+    XML.Query(document, "catalog/book[0]")
+End Function
+
+Var source As String = "<catalog xmlns='urn:books'>" +
+    "<book id='1'><title>One &amp; Two</title></book>" +
+    "<book id='2'><title>Three</title></book></catalog>"
+Var document As XMLNode = XML.Parse(source)
+Var decoded As XMLNode = XML.Decode(source)
+Check(XML.Query(decoded, "catalog/book[1]/title/text()") == "One & Two", "Decode alias")
+
+Var books As List = XML.Query(document, "catalog/book")
+Check(List.Len(books) == 2, "child path returns matching nodes")
+Check(XML.Query(document, "catalog/book[2]/title/text()") == "Three", "numeric predicate and text selection")
+Check(XML.Select(document, "Q{urn:books}catalog/Q{urn:books}book[@id='1']/Q{urn:books}title/text()") == "One & Two",
+    "namespace and attribute predicate")
+
+Var ids As List = XML.Query(document, "//book/@id")
+Check(List.Len(ids) == 2 And ids[1] == "1" And ids[2] == "2", "descendant attribute selection")
+Check(XML.Query(document, "catalog/missing") == None, "missing query returns None")
+
+Var serialized As String = XML.Serialize(document)
+Var roundTrip As XMLNode = XML.Parse(serialized)
+Check(XML.Query(roundTrip, "catalog/book[1]/title/text()") == "One & Two", "Serialize round trip")
+Var options As Map = Map.Set(Map.Empty(), "Pretty", True)
+options = Map.Set(options, "Indent", String.Chr(9))
+Check(String.InStr(XML.ToString(document, options), String.Chr(10) + String.Chr(9)) > 0,
+    "ToString formatting options")
+Check(Testing.Throws(ExternalDTD), "DTD declarations are rejected")
+Check(Testing.Throws(InvalidIndex), "invalid query indexes are rejected")
+
+Console.PrintLine("PASS: XML (" + String.FromNumeric(checksPassed) + " checks)")
+System.Exit(0)

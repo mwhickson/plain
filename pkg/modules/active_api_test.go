@@ -30,6 +30,7 @@ func TestActiveModuleExportSurface(t *testing.T) {
 		"Testing":     {"Assert", "Equal", "NotEqual", "Throws"},
 		"Database":    {"BeginTx", "Close", "Commit", "Connect", "Execute", "Open", "Query", "Rollback"},
 		"Network":     {"Delete", "Get", "Post", "Put", "Request"},
+		"XML":         {"Decode", "Parse", "Query", "Select", "Serialize", "ToString"},
 	}
 	for _, module := range StandardModules() {
 		exports := module.Value.Obj.(map[string]value.Value)
