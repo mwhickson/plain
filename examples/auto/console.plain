@@ -1,0 +1,30 @@
+' Automated stress tests for the active Console standard-library API.
+' Run with: bash examples/auto/run-console.sh
+
+Var checksPassed As Numeric = 0
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Check(Console.Clear() == None, "Clear returns None")
+Check(Console.Cls() == None, "Cls alias returns None")
+Check(Console.Print("P", 42, True) == None, "Print joins values without a newline")
+Check(Console.PrintLine("L", None) == None, "PrintLine joins values with a newline")
+Check(Console.WriteLine("W") == None, "WriteLine alias")
+
+Var first As String = Console.Input("prompt-one:")
+Var second As String = Console.Input()
+Var third As String = Console.Input("prompt-three:")
+Var fourth As String = Console.Input("prompt-four:")
+Check(first == "alpha  ", "Input preserves spaces and trims CRLF")
+Check(second == "beta", "Input without prompt")
+Check(third == "", "Input preserves an empty line")
+Check(fourth == "omega", "Input accepts final line without newline")
+
+Console.PrintLine("PASS: Console (" + String.FromNumeric(checksPassed) + " checks)")
+System.Exit(0)
