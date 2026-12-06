@@ -1,0 +1,27 @@
+' Automated contract test for the active Debugging standard-library API.
+' Run with: go run ./cmd/plain examples/auto/debugging.plain
+
+Var checksPassed As Numeric = 0
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Var sample As List = [1, "two", True]
+Check(Debugging.SetEnabled(False) == None, "SetEnabled returns None")
+Check(Debugging.Inspect(sample) == None, "Inspect returns None")
+Check(Debugging.Dump(sample) == None, "Dump alias returns None")
+Check(Debugging.Trace("disabled") == None, "Trace returns None")
+
+Debugging.SetEnabled(True)
+Debugging.Inspect(sample, "sample")
+Debugging.Dump(Map.Set(Map.Set(Map.Empty(), "first", 1), "second", "two"), "metadata")
+Debugging.Trace("diagnostics enabled")
+Debugging.SetEnabled(False)
+
+Console.PrintLine("PASS: Debugging (" + String.FromNumeric(checksPassed) + " checks)")
+System.Exit(0)

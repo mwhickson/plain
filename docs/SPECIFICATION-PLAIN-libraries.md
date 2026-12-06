@@ -35,15 +35,15 @@ Modules are global Struct namespaces registered at compile time and bound to low
 | Canvas | Reserved | — | 2D drawing |
 | CSV | Active | 12 | Delimited tabular data |
 | Database | Active | 15 | Embedded SQLite persistence |
-| Debugging | Planned | — | Runtime inspection |
+| Debugging | Active | 18 | Runtime inspection |
 | Email | Candidate | — | SMTP messaging |
 | Forms | Reserved | — | Desktop GUI |
 | Image | Planned | — | Raster image operations |
 | Input | Planned | — | Keyboard and pointer input |
 | JSON | Active | 13 | JSON encoding and traversal |
 | Testing | Active | 14 | Script assertions and runtime-fault checks |
-| Locale | Candidate | — | Locale-aware presentation |
-| Log | Candidate | — | Structured application logging |
+| Locale | Planned | — | Locale-aware presentation |
+| Log | Planned | — | Structured application logging |
 | Network | Active | 16 | HTTP client |
 | PDF | Planned | — | PDF generation and reading |
 | Sound | Planned | — | Audio playback |
@@ -378,16 +378,16 @@ The CGo-free `modernc.org/sqlite` driver supports `:memory:` and file-backed SQL
 
 `Execute` accepts either a Database or Transaction handle and returns a Struct with `RowsAffected` (Numeric) and `LastInsertID` (Numeric, or None when unavailable). Parameters are passed positionally using SQLite `?` placeholders. `Close` closes only a Database handle; use Commit or Rollback to end each transaction.
 
-### Debugging — Planned
+### Debugging — Active, slot 18
 
-Inspection helpers for interactive development. Debug output should be controllable and not change program results.
+Inspection helpers for interactive development. Diagnostics are disabled by default, write to stderr when enabled, and never write to normal program output. Composite values are formatted deterministically, with Struct fields sorted and Map entries in insertion order. All functions return None.
 
 | Function | Parameters | Returns / behavior |
 |---|---|---|
 | `Dump(...)` | any value and optional label | See `Inspect(value [, label])`. |
 | `Inspect(value [, label])` | any value and optional label | Writes readable representation to diagnostic output. |
 | `SetEnabled(enabled)` | Boolean | Enables or disables diagnostics. |
-| `Trace(message)` | text | Writes trace message when tracing is enabled. |
+| `Trace(message)` | String | Writes trace message when tracing is enabled. |
 
 ### Email — Candidate
 
@@ -457,7 +457,7 @@ JSON objects map to `Struct`, arrays map to `List`, strings map to `String`, boo
 | `Stringify(value [, options])` | serializable PLAIN value and options | JSON text. |
 
 
-### Locale — Candidate
+### Locale — Planned
 
 Locale-aware formatting and locale discovery. Avoid implicit process-global changes; accept explicit locale identifiers.
 
@@ -469,7 +469,7 @@ Locale-aware formatting and locale discovery. Avoid implicit process-global chan
 | `FormatNumber(number, localeCode [, options])` | Numeric and locale | Formatted number string. |
 | `GetSystemLocale()` | None | Locale identifier. |
 
-### Log — Candidate
+### Log — Planned
 
 Structured application logging with severity and optional output destination.
 
@@ -559,7 +559,7 @@ Small script-friendly assertion helpers. A test runner and reporting format may 
 2. **Database — active**: CGo-free SQLite provides `:memory:` and file-backed connections, WAL for files, bound parameters, row Structs, and explicit transactions.
 3. **Network — active**: Request-scoped headers, query, body, timeout, redirect, and TLS options with one consistent response Struct.
 4. **XML — active**: Strict parsing without DTDs or entity resolution, a documented XPath-like query subset, and normalized serialization.
-5. **Debugging, Log, and Locale**: Add runtime and application support once Testing and resource-handle conventions are established.
+5. **Debugging — active; Log and Locale — next**: Debugging is available now. Add application logging and explicit-locale presentation next.
 6. **Image, Sound, PDF, Canvas, Input, and Forms**: Defer until the process, callback, handle, rendering, and event-lifetime models are settled. These can be split into generation-only or lightweight subsets where useful.
 
 Keep Email as a candidate until credential and delivery policy are specified; keep Email and Security-sensitive capabilities behind explicit configuration.
