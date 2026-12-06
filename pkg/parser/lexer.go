@@ -28,8 +28,12 @@ func (l *Lexer) NextToken() token.Token {
 		l.skipComment()
 		return l.NextToken()
 	case 0:
-		tok.Literal = ""
-		tok.Type = token.EOF
+		if l.position < len(l.input) {
+			tok = token.Token{Type: token.ILLEGAL, Literal: string(l.ch), Line: l.line}
+		} else {
+			tok.Literal = ""
+			tok.Type = token.EOF
+		}
 	case '*':
 		tok = token.Token{Type: token.ASTERISK, Literal: string(l.ch), Line: l.line}
 	case ',':

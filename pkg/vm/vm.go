@@ -452,7 +452,7 @@ func (vm *VM) runLoop() error {
 			if err != nil {
 				return err
 			}
-			vm.Push(value.NewBoolean(value.ScalarEqual(a, b)))
+			vm.Push(value.NewBoolean(value.EqualValues(a, b)))
 
 		case bytecode.OpGetProperty:
 			constIdx, err := vm.readOperand(bytecode.OpGetProperty)

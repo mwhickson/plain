@@ -98,12 +98,23 @@ func NewString(s string) Value {
 	return Value{Type: ValString, Str: s} // assuming Str field exists
 }
 
-// ScalarEqual compares scalar values by type and scalar payload. Composite
-// values (lists, structs, closures, functions and builtins) are only equal
-// when they have the same type and empty scalar fields; no structural
-// comparison is performed.
+// ScalarEqual compares scalar values by type and scalar payload.
 func ScalarEqual(a, b Value) bool {
-	return a.Type == b.Type && a.Num == b.Num && a.Str == b.Str && a.Bool == b.Bool
+	if a.Type != b.Type {
+		return false
+	}
+	switch a.Type {
+	case ValNone:
+		return true
+	case ValBoolean:
+		return a.Bool == b.Bool
+	case ValNumeric:
+		return a.Num == b.Num
+	case ValString:
+		return a.Str == b.Str
+	default:
+		return false
+	}
 }
 
 // Clone returns a deep copy of composite runtime values. Scalars, functions,

@@ -112,7 +112,7 @@ func TestScalarEqual(t *testing.T) {
 		{"None equals None", value.NewNone(), value.NewNone(), true},
 		{"cross-type inequality", value.NewNumeric(1), value.NewBoolean(true), false},
 		{"string and numeric differ", value.NewString("1"), value.NewNumeric(1), false},
-		{"no structural list equality", value.Value{Type: value.ValList, Obj: []value.Value{value.NewNumeric(1)}}, value.Value{Type: value.ValList, Obj: []value.Value{value.NewNumeric(2)}}, true},
+		{"composites are not scalar equal", value.Value{Type: value.ValList, Obj: []value.Value{value.NewNumeric(1)}}, value.Value{Type: value.ValList, Obj: []value.Value{value.NewNumeric(2)}}, false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

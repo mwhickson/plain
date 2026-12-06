@@ -9,6 +9,7 @@ PLAIN aims for a readable, modern BASIC-like language with batteries-included to
 - `name` in a signature is required. `[name]` is optional. `...` means a variable number of arguments.
 - Lists use 1-based indices. Unless noted, string positions count Unicode code points.
 - Functions that create or transform Lists, Maps, and Structs return a new value and do not mutate their inputs.
+- Equality is type-sensitive: scalar values compare by value; Lists, Maps, and Structs compare recursively by value, independent of Map entry or Struct field order; functions, closures, built-ins, and iterators compare by identity.
 - Runtime errors are raised for invalid arguments unless a return behavior is specified.
 - The signatures and return descriptions below define the accepted API direction. **Active** marks functions documented as implemented; **Proposed** marks names accepted for a planned addition that is not implemented yet.
 - Function names are listed alphabetically in each module. Each alias appears in its own alphabetical position and redirects to its canonical function with “See `FunctionName`.” The canonical spelling is stated in that redirect.
@@ -92,7 +93,7 @@ Immutable operations on ordered Lists. Items are indexed from `1` through `List.
 | `Append(list, value)` | List and value | Copy with value appended. |
 | `Clone(list)` | List | Deep value copy. |
 | `Concat(list1, list2)` | Two Lists | New List containing both in order. |
-| `Contains(list, value)` | List and value | Boolean indicating whether value occurs. Equality rules should follow PLAIN value equality. |
+| `Contains(list, value)` | List and value | Boolean indicating whether value occurs using PLAIN equality semantics. |
 | `Count(list)` | List | See `Len(list)`. |
 | `Delete(list, index)` | List; valid 1-based whole-number index | Copy with indexed item removed. |
 | `Empty()` | None | Empty List. |

@@ -85,7 +85,7 @@ func listContains(args []value.Value) (value.Value, error) {
 	target := args[1]
 
 	for _, item := range list {
-		if value.ScalarEqual(item, target) {
+		if value.EqualValues(item, target) {
 			return value.NewBoolean(true), nil
 		}
 	}
