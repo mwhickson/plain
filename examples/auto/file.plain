@@ -1,0 +1,127 @@
+' Automated stress tests for the active File standard-library API.
+' Run with: go run ./cmd/plain examples/auto/file.plain
+
+Var prefix As String = Environment.GetTempDir() + "/plain-auto-file-" + Random.Guid() + "-"
+Var sourcePath As String = prefix + "source.txt"
+Var copyPath As String = prefix + "copy.txt"
+Var movedPath As String = prefix + "moved.txt"
+Var appendPath As String = prefix + "append.txt"
+Var linesPath As String = prefix + "lines.txt"
+Var emptyPath As String = prefix + "empty.txt"
+Var unicodePath As String = prefix + "unicode.txt"
+Var bytesPath As String = prefix + "bytes.bin"
+Var emptyBytesPath As String = prefix + "empty.bin"
+Var checksPassed As Numeric = 0
+Var expectedError As String = ""
+
+Function DeleteIfExists(path As String)
+    If File.Exists(path) Then
+        File.Delete(path)
+    End If
+End Function
+
+Function Cleanup()
+    DeleteIfExists(sourcePath)
+    DeleteIfExists(copyPath)
+    DeleteIfExists(movedPath)
+    DeleteIfExists(appendPath)
+    DeleteIfExists(linesPath)
+    DeleteIfExists(emptyPath)
+    DeleteIfExists(unicodePath)
+    DeleteIfExists(bytesPath)
+    DeleteIfExists(emptyBytesPath)
+End Function
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        Cleanup()
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Function CheckItems(actual As List, expected As List, label As String)
+    Check(List.Len(actual) == List.Len(expected), label + " length")
+    For i As Numeric = 1 To List.Len(expected)
+        Check(actual[i] == expected[i], label + " item " + String.FromNumeric(i))
+    End For
+End Function
+
+Function HandleFileError(errorMessage As String)
+    If expectedError != "" And String.InStr(errorMessage, expectedError) > 0 Then
+        Check(True, "ReadLines rejects an empty separator")
+        Check(File.Exists(linesPath) == False, "ReadLines error leaves files unchanged")
+        Cleanup()
+        Console.PrintLine("PASS: File (" + String.FromNumeric(checksPassed) + " checks)")
+        System.Exit(0)
+    End If
+    Cleanup()
+    Console.PrintLine("FAIL: unexpected File runtime error: " + errorMessage)
+    System.Exit(1)
+End Function
+
+System.SetErrorHandler(HandleFileError)
+
+' Paths are unique per run; missing-file checks never depend on prior state.
+Check(File.Exists(sourcePath) == False, "Exists missing path")
+Check(File.WriteText(sourcePath, "alpha-beta") == None, "WriteText returns None")
+Check(File.Exists(sourcePath) == True, "Exists created file")
+Check(File.ReadText(sourcePath) == "alpha-beta", "ReadText")
+Check(File.Length(sourcePath) == 10, "Length counts bytes")
+Check(File.Size(sourcePath) == 10, "Size alias")
+
+' WriteText truncates an existing file; AppendText appends and creates files.
+Check(File.WriteText(sourcePath, "fresh") == None, "WriteText overwrites")
+Check(File.ReadText(sourcePath) == "fresh", "WriteText truncates old content")
+Check(File.AppendText(sourcePath, "-tail") == None, "AppendText returns None")
+Check(File.ReadText(sourcePath) == "fresh-tail", "AppendText existing file")
+Check(File.AppendText(appendPath, "created") == None, "AppendText creates missing file")
+Check(File.ReadText(appendPath) == "created", "AppendText created content")
+
+' Length is measured in bytes, unlike String.Len's Unicode-code-point count.
+Check(File.WriteText(unicodePath, "é") == None, "WriteText Unicode")
+Check(String.Len(File.ReadText(unicodePath)) == 1, "ReadText Unicode")
+Check(File.Length(unicodePath) == 2, "Length Unicode byte count")
+
+' ReadLines supports the host newline, custom separators, empty lines, and EOF.
+Var newline As String = Environment.NewLine()
+Check(File.WriteText(linesPath, "one" + newline + newline + "three" + newline + newline) == None, "WriteLines fixture")
+CheckItems(File.ReadLines(linesPath), ["one", "", "three", ""], "ReadLines default preserves blank lines")
+CheckItems(File.ReadLines(linesPath, "|"), ["one" + newline + newline + "three" + newline + newline], "ReadLines custom separator no match")
+Check(File.WriteText(linesPath, "one||three|") == None, "Write custom-separator fixture")
+CheckItems(File.ReadLines(linesPath, "|"), ["one", "", "three"], "ReadLines custom separator and trailing delimiter")
+Check(File.WriteText(linesPath, "one,two,three") == None, "Write unterminated-line fixture")
+CheckItems(File.ReadLines(linesPath, ","), ["one", "two", "three"], "ReadLines without trailing separator")
+Check(File.WriteText(emptyPath, "") == None, "Write empty-file fixture")
+CheckItems(File.ReadLines(emptyPath), [], "ReadLines empty file")
+
+' Byte APIs preserve all values, including NUL and the maximum byte.
+Var bytes As List = [0, 1, 127, 128, 255]
+Check(File.WriteBytes(bytesPath, bytes) == None, "WriteBytes returns None")
+Check(File.Length(bytesPath) == 5, "WriteBytes length")
+CheckItems(File.ReadBytes(bytesPath), bytes, "ReadBytes round trip")
+Check(File.WriteBytes(emptyBytesPath, []) == None, "WriteBytes empty list")
+Check(File.Length(emptyBytesPath) == 0, "Empty byte file length")
+CheckItems(File.ReadBytes(emptyBytesPath), [], "ReadBytes empty file")
+
+' Copy replaces a destination; Move transfers it; Delete and Remove clean up.
+Check(File.WriteText(copyPath, "stale destination content") == None, "Prepare Copy destination")
+Check(File.Copy(bytesPath, copyPath) == None, "Copy returns None")
+CheckItems(File.ReadBytes(copyPath), bytes, "Copy binary contents and overwrite destination")
+Check(File.Move(copyPath, movedPath) == None, "Move returns None")
+Check(File.Exists(copyPath) == False, "Move removes source path")
+Check(File.Exists(movedPath) == True, "Move creates destination path")
+CheckItems(File.ReadBytes(movedPath), bytes, "Move preserves binary contents")
+Check(File.Delete(movedPath) == None, "Delete returns None")
+Check(File.Exists(movedPath) == False, "Delete removes file")
+Check(File.Remove(appendPath) == None, "Remove alias returns None")
+Check(File.Exists(appendPath) == False, "Remove alias removes file")
+
+' Check validation errors through the runtime handler; the empty separator is
+' rejected before attempting to read the (now cleaned up) path.
+Cleanup()
+expectedError = "File.ReadLines() lineSeparator cannot be empty"
+Var invalidLines As List = File.ReadLines(linesPath, "")
+Console.PrintLine("FAIL: ReadLines accepted an empty separator")
+System.Exit(1)
