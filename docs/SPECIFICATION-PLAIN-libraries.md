@@ -290,7 +290,7 @@ Operating system and process environment information.
 |---|---|---|
 | `Architecture()` | None | See `GetArch()`. |
 | `GetArch()` | None | Process architecture. |
-| `GetEnv(name)` | variable name | Environment variable value; missing-variable behavior to specify (`None` or empty String). |
+| `GetEnv(name)` | variable name | Environment variable value, or an empty String when the variable is missing. |
 | `GetHomeDir()` | None | User home directory. |
 | `GetPlatform()` | None | Operating system name. |
 | `GetScriptDir()` | None | Active script directory, or working directory if script path unset. |

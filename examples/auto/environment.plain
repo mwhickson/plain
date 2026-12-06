@@ -1,0 +1,55 @@
+' Automated stress tests for the active Environment standard-library API.
+' Run with: go run ./cmd/plain examples/auto/environment.plain
+
+Var checksPassed As Numeric = 0
+Var variableName As String = "PLAIN_AUTO_" + String.Replace(Random.Guid(), "-", "")
+Var missingVariable As String = variableName + "_MISSING"
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Function CheckSetEnvError(errorMessage As String)
+    Check(String.Len(errorMessage) > 0, "SetEnv invalid name reports an error")
+    Console.PrintLine("PASS: Environment (" + String.FromNumeric(checksPassed) + " checks)")
+    System.Exit(0)
+End Function
+
+' Platform, architecture, and path aliases return identical values.
+Check(Environment.GetPlatform() != "", "GetPlatform is non-empty")
+Check(Environment.OS() == Environment.GetPlatform(), "OS alias")
+Check(Environment.GetArch() != "", "GetArch is non-empty")
+Check(Environment.Architecture() == Environment.GetArch(), "Architecture alias")
+Check(Environment.GetHomeDir() == Environment.HomeDir(), "HomeDir alias")
+Check(Environment.GetTempDir() == Environment.TempDir(), "TempDir alias")
+Check(Environment.GetTempDir() != "", "GetTempDir is non-empty")
+Check(File.Exists(Environment.GetTempDir()) == True, "GetTempDir path exists")
+Check(Environment.GetScriptDir() == Environment.ScriptDir(), "ScriptDir alias")
+Check(File.Exists(Environment.GetScriptDir() + "/environment.plain"), "ScriptDir contains this script")
+
+' NewLine is exactly the host-native sequence.
+If Environment.GetPlatform() == "windows" Then
+    Check(Environment.NewLine() == String.Chr(13) + String.Chr(10), "NewLine Windows sequence")
+Else
+    Check(Environment.NewLine() == String.Chr(10), "NewLine non-Windows sequence")
+End If
+
+' Missing variables currently read as empty Strings; SetEnv creates, replaces,
+' and can clear a value. The unique name is confined to this process.
+Check(Environment.GetEnv(missingVariable) == "", "GetEnv missing variable returns empty String")
+Check(Environment.SetEnv(variableName, "first") == None, "SetEnv returns None")
+Check(Environment.GetEnv(variableName) == "first", "GetEnv reads new value")
+Check(Environment.SetEnv(variableName, "second") == None, "SetEnv replaces value")
+Check(Environment.GetEnv(variableName) == "second", "GetEnv reads replacement")
+Check(Environment.SetEnv(variableName, "") == None, "SetEnv empty value")
+Check(Environment.GetEnv(variableName) == "", "GetEnv reads empty value")
+
+' Invalid environment-variable names must surface the operating-system error.
+System.SetErrorHandler(CheckSetEnvError)
+Environment.SetEnv(variableName + "=INVALID", "value")
+Console.PrintLine("FAIL: SetEnv accepted a name containing '='")
+System.Exit(1)
