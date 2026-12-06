@@ -47,7 +47,8 @@ func timeFormat(args []value.Value) (value.Value, error) {
 		return value.NewNone(), fmt.Errorf("Time.Format() requires 1 Numeric timestamp (milliseconds)")
 	}
 	timestamp := args[0].Num
-	if math.IsNaN(timestamp) || math.IsInf(timestamp, 0) || timestamp < -math.Ldexp(1, 63) || timestamp >= math.Ldexp(1, 63) {
+	if math.IsNaN(timestamp) || math.IsInf(timestamp, 0) || math.Trunc(timestamp) != timestamp ||
+		timestamp < -math.Ldexp(1, 63) || timestamp >= math.Ldexp(1, 63) {
 		return value.NewNone(), fmt.Errorf("Time.Format() timestamp must be a finite signed 64-bit integer")
 	}
 	t := time.UnixMilli(int64(timestamp))

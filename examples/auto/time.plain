@@ -1,0 +1,63 @@
+' Automated stress tests for the active Time standard-library API.
+' Run with: go run ./cmd/plain examples/auto/time.plain
+
+Var checksPassed As Numeric = 0
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Function CheckFormatShape(text As String, label As String)
+    Check(String.Len(text) == 19, label + " length")
+    Check(String.Mid(text, 5, 1) == "-", label + " year separator")
+    Check(String.Mid(text, 8, 1) == "-", label + " month separator")
+    Check(String.Mid(text, 11, 1) == " ", label + " date/time separator")
+    Check(String.Mid(text, 14, 1) == ":", label + " hour separator")
+    Check(String.Mid(text, 17, 1) == ":", label + " minute separator")
+    For i As Numeric = 1 To String.Len(text)
+        If i != 5 And i != 8 And i != 11 And i != 14 And i != 17 Then
+            Check(String.IsNumeric(String.Mid(text, i, 1)), label + " digit " + String.FromNumeric(i))
+        End If
+    End For
+End Function
+
+Function CheckFractionalTimestampError(errorMessage As String)
+    Check(String.InStr(errorMessage, "Time.Format() timestamp must be a finite signed 64-bit integer") > 0, "Format rejects fractional milliseconds")
+    Console.PrintLine("PASS: Time (" + String.FromNumeric(checksPassed) + " checks)")
+    System.Exit(0)
+End Function
+
+' Current timestamps are integral Unix milliseconds and do not require sleeps.
+Var now As Numeric = Time.Now()
+Var timestamp As Numeric = Time.Timestamp()
+Check(now > 0, "Now returns a positive timestamp")
+Check(now == Math.Floor(now), "Now returns whole milliseconds")
+Check(timestamp > 0, "Timestamp alias returns a positive timestamp")
+Check(timestamp == Math.Floor(timestamp), "Timestamp alias returns whole milliseconds")
+
+' Formatting uses the host's local timezone, so assert shape and alias behavior
+' rather than assuming a particular local date or UTC offset.
+Var epochText As String = Time.Format(0)
+CheckFormatShape(epochText, "Format epoch")
+Check(Time.FormatDateTime(0) == epochText, "FormatDateTime alias")
+CheckFormatShape(Time.Format(-1), "Format pre-epoch timestamp")
+Check(Time.Format(-1) != epochText, "Format distinguishes adjacent epoch seconds")
+Check(Time.Format(123456789) == Time.FormatDateTime(123456789), "Format aliases agree")
+
+' Sleep and Delay accept zero and fractional milliseconds and return None.
+Check(Time.Sleep(0) == None, "Sleep zero returns None")
+Check(Time.Delay(0) == None, "Delay alias zero returns None")
+Check(Time.Sleep(0.5) == None, "Sleep fractional millisecond returns None")
+Check(Time.Delay(0.5) == None, "Delay alias fractional millisecond returns None")
+Check(Time.Sleep(1) == None, "Sleep positive duration returns None")
+Check(Time.Delay(1) == None, "Delay alias positive duration returns None")
+
+' Fractional timestamps are not silently truncated to whole milliseconds.
+System.SetErrorHandler(CheckFractionalTimestampError)
+Var invalidFormat As String = Time.Format(0.5)
+Console.PrintLine("FAIL: Time.Format accepted fractional milliseconds")
+System.Exit(1)

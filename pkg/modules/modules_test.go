@@ -266,6 +266,11 @@ func TestTimeModuleRejectsInvalidSleep(t *testing.T) {
 	if _, err := timeFormat([]value.Value{value.NewNumeric(math.Inf(1))}); err == nil {
 		t.Fatal("Time.Format() accepted a non-finite timestamp")
 	}
+	for _, timestamp := range []float64{0.5, -0.5} {
+		if _, err := timeFormat([]value.Value{value.NewNumeric(timestamp)}); err == nil {
+			t.Fatalf("Time.Format() accepted fractional timestamp %v", timestamp)
+		}
+	}
 	callModule(t, module, "Sleep", value.NewNumeric(0))
 }
 
