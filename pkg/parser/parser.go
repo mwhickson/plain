@@ -675,9 +675,11 @@ func (p *Parser) parsePrefixExpression() ast.Expression {
 func (p *Parser) parsePropertyAccessExpression(left ast.Expression) ast.Expression {
 	exp := &ast.PropertyAccessExpression{Token: p.curToken, Left: left}
 
-	if !p.expectPeek(token.IDENT) {
+	if p.peekToken.Type != token.IDENT && !token.IsKeyword(p.peekToken.Type) {
+		p.peekError(token.IDENT)
 		return nil
 	}
+	p.nextToken()
 	exp.Property = &ast.Identifier{Token: p.curToken, Value: p.curToken.Literal}
 
 	return exp

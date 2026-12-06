@@ -1,0 +1,122 @@
+' Automated stress tests for the active Math standard-library API.
+' Run with: go run ./cmd/plain examples/auto/math.plain
+
+Var checksPassed As Numeric = 0
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Function CheckNear(actual As Numeric, expected As Numeric, tolerance As Numeric, label As String)
+    Check(Math.Abs(actual - expected) <= tolerance, label)
+End Function
+
+Function CheckEmptyMeanError(errorMessage As String)
+    Check(String.InStr(errorMessage, "Math.Mean() requires a non-empty List") > 0, "Mean rejects empty list")
+    Console.PrintLine("PASS: Math (" + String.FromNumeric(checksPassed) + " checks)")
+    System.Exit(0)
+End Function
+
+Var tolerance As Numeric = 0.0000000001
+Var pi As Numeric = Math.Pi()
+
+' Constants, aliases, angle conversion, and trigonometric boundaries.
+CheckNear(pi, 3.141592653589793, tolerance, "Pi")
+CheckNear(Math.E(), 2.718281828459045, tolerance, "E")
+CheckNear(Math.Deg(pi), 180, tolerance, "Deg")
+CheckNear(Math.ToDegrees(pi), 180, tolerance, "ToDegrees alias")
+CheckNear(Math.Rad(180), pi, tolerance, "Rad")
+CheckNear(Math.ToRadians(180), pi, tolerance, "ToRadians alias")
+CheckNear(Math.Sin(0), 0, tolerance, "Sin zero")
+CheckNear(Math.Sin(pi / 2), 1, tolerance, "Sin quarter turn")
+CheckNear(Math.Cos(0), 1, tolerance, "Cos zero")
+CheckNear(Math.Cos(pi), -1, tolerance, "Cos half turn")
+CheckNear(Math.Tan(0), 0, tolerance, "Tan zero")
+CheckNear(Math.Tan(pi / 4), 1, tolerance, "Tan quarter turn")
+CheckNear(Math.ASin(0), 0, tolerance, "ASin zero")
+CheckNear(Math.ASin(1), pi / 2, tolerance, "ASin upper domain boundary")
+CheckNear(Math.ACos(1), 0, tolerance, "ACos upper domain boundary")
+CheckNear(Math.ACos(-1), pi, tolerance, "ACos lower domain boundary")
+CheckNear(Math.ATan(1), pi / 4, tolerance, "ATan")
+CheckNear(Math.HCos(0), 1, tolerance, "HCos zero")
+CheckNear(Math.HSin(0), 0, tolerance, "HSin zero")
+CheckNear(Math.HTan(0), 0, tolerance, "HTan zero")
+
+' Elementary arithmetic, rounding, sign, logarithms, and aliases.
+Check(Math.Abs(-5) == 5, "Abs negative")
+Check(Math.Abs(0) == 0, "Abs zero")
+Check(Math.Ceil(1.2) == 2, "Ceil positive fraction")
+Check(Math.Ceil(-1.2) == -1, "Ceil negative fraction")
+Check(Math.Floor(1.2) == 1, "Floor positive fraction")
+Check(Math.Floor(-1.2) == -2, "Floor negative fraction")
+Check(Math.Log(100) == 2, "Log base 10")
+CheckNear(Math.LogN(Math.E()), 1, tolerance, "LogN natural logarithm")
+CheckNear(Math.Ln(Math.E()), 1, tolerance, "Ln alias")
+Check(Math.Pow(2, 10) == 1024, "Pow")
+Check(Math.Power(2, 10) == 1024, "Power alias")
+Check(Math.Sqrt(0) == 0, "Sqrt zero")
+Check(Math.Sqrt(9) == 3, "Sqrt")
+Check(Math.SquareRoot(9) == 3, "SquareRoot alias")
+Check(Math.Sign(-5) == -1, "Sign negative")
+Check(Math.Sign(0) == 0, "Sign zero")
+Check(Math.Sign(5) == 1, "Sign positive")
+Check(Math.Round(2.5) == 3, "Round half away from zero")
+Check(Math.Round(-2.5) == -3, "Round negative half away from zero")
+Check(Math.Round(1.234, 2) == 1.23, "Round decimal places")
+Check(Math.Round(1.25, 1) == 1.3, "Round decimal tie")
+Check(Math.Round(-1.25, 1) == -1.3, "Round negative decimal tie")
+Check(Math.Round(1234.5, -2) == 1200, "Round negative decimal places")
+Check(Math.Round(-1234.5, -2) == -1200, "Round negative value and places")
+
+' List statistics cover empty, singleton, odd/even, duplicate, and signed data.
+Var values As List = [4, 1, 3, 2]
+Check(Math.Sum(values) == 10, "Sum")
+Check(Math.Sum([]) == 0, "Sum empty list")
+Check(Math.Mean(values) == 2.5, "Mean")
+Check(Math.Average(values) == 2.5, "Average alias")
+Check(Math.Median(values) == 2.5, "Median even list")
+Check(Math.Median([9, 1, 5]) == 5, "Median odd list")
+Check(Math.Median([-5]) == -5, "Median singleton")
+Check(Math.Min(values) == 1, "Min")
+Check(Math.Max(values) == 4, "Max")
+Check(Math.Range(values) == 3, "Range")
+Check(Math.Range([5]) == 0, "Range singleton")
+Check(Math.Var(values) == 1.25, "Var population variance")
+Check(Math.Variance(values) == 1.25, "Variance alias")
+CheckNear(Math.StdDev(values), Math.Sqrt(1.25), tolerance, "StdDev population deviation")
+CheckNear(Math.StandardDeviation(values), Math.Sqrt(1.25), tolerance, "StandardDeviation alias")
+Check(Math.Mean([8]) == 8, "Mean singleton")
+Check(Math.Var([8]) == 0, "Var singleton")
+Check(Math.StdDev([8]) == 0, "StdDev singleton")
+Check(Math.Mode([3, 1, 3, 1]) == 1, "Mode tie chooses lowest value")
+Check(Math.Mode([2, 2, 2, 1]) == 2, "Mode repeated value")
+Check(Math.Mode([3, 1, 2]) == None, "Mode without duplicates returns None")
+Check(values[1] == 4, "Median and statistics leave source list unchanged")
+
+' Mod is floor-based while Rem keeps the dividend's sign.
+Check(Math.Mod(5, 3) == 2, "Mod positive operands")
+Check(Math.Mod(-5, 3) == 1, "Mod negative dividend")
+Check(Math.Mod(5, -3) == -1, "Mod negative divisor")
+Check(Math.Mod(-5, -3) == -2, "Mod both operands negative")
+Check(Math.Mod(6, 3) == 0, "Mod exact multiple")
+Check(Math.Rem(-5, 3) == -2, "Rem negative dividend")
+Check(Math.Rem(5, -3) == 2, "Rem negative divisor")
+Check(Math.Rem(6, 3) == 0, "Rem exact multiple")
+
+' Annuity uses positive whole periods; PVal discounts the first flow by one period.
+Check(Math.Annuity(0, 3) == 3, "Annuity zero rate")
+CheckNear(Math.Annuity(0.1, 3), (1 - 1 / Math.Pow(1.1, 3)) / 0.1, tolerance, "Annuity positive rate")
+Check(Math.PVal(0, [10, 20]) == 30, "PVal zero rate")
+CheckNear(Math.PVal(0.1, [100, 110]), 100 / 1.1 + 110 / 1.21, tolerance, "PVal discounted flows")
+Check(Math.PVal(0.1, []) == 0, "PVal empty cash flows")
+Check(Math.PVal(0, [-10, 10]) == 0, "PVal signed cash flows")
+
+' Empty statistical samples are rejected rather than assigned a misleading value.
+System.SetErrorHandler(CheckEmptyMeanError)
+Var invalidMean As Numeric = Math.Mean([])
+Console.PrintLine("FAIL: Math.Mean accepted an empty list")
+System.Exit(1)

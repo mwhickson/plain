@@ -91,6 +91,15 @@ func LookupIdent(ident string) TokenType {
 	return IDENT
 }
 
+func IsKeyword(tokenType TokenType) bool {
+	for _, keywordType := range keywords {
+		if tokenType == keywordType {
+			return true
+		}
+	}
+	return false
+}
+
 type Token struct {
 	Type    TokenType
 	Literal string

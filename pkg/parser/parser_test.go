@@ -35,6 +35,17 @@ func TestVarStatement(t *testing.T) {
 	}
 }
 
+func TestPropertyAccessAllowsKeywordNames(t *testing.T) {
+	p := parser.NewParser(parser.NewLexer(`Var result As Numeric = Math.Var([1, 2])`))
+	program := p.ParseProgram()
+	if len(p.Errors()) > 0 {
+		t.Fatalf("parser errors: %v", p.Errors())
+	}
+	if len(program.Statements) != 1 {
+		t.Fatalf("parsed %d statements, want 1", len(program.Statements))
+	}
+}
+
 func TestConstStatement(t *testing.T) {
 	input := `Const answer As Numeric = 42`
 
