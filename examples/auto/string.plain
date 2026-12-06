@@ -1,0 +1,136 @@
+' Automated stress tests for the active String standard-library API.
+' Run with: go run ./cmd/plain examples/auto/string.plain
+
+Var checksPassed As Numeric = 0
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Function CheckStrings(actual As List, expected As List, label As String)
+    Check(List.Len(actual) == List.Len(expected), label + " length")
+    For i As Numeric = 1 To List.Len(expected)
+        Check(actual[i] == expected[i], label + " item " + String.FromNumeric(i))
+    End For
+End Function
+
+Function CheckParseError(errorMessage As String)
+    Check(String.InStr(errorMessage, "String.ParseNumeric():") > 0, "ParseNumeric error identifies function")
+    Check(String.InStr(errorMessage, "not a valid Numeric") > 0, "ParseNumeric error explains invalid input")
+    Console.PrintLine("PASS: String (" + String.FromNumeric(checksPassed) + " checks)")
+    System.Exit(0)
+End Function
+
+' Code-point semantics, including multibyte and supplementary-plane characters.
+Var unicodeText As String = "Aé🙂"
+Check(String.Len(unicodeText) == 3, "Len counts Unicode code points")
+Check(String.Length(unicodeText) == 3, "Length alias")
+Check(String.Len("é") == 2, "Len distinguishes combining code points")
+Check(String.Left(unicodeText, 2) == "Aé", "Left by code points")
+Check(String.Left(unicodeText, 0) == "", "Left zero")
+Check(String.Left(unicodeText, 99) == unicodeText, "Left beyond length")
+Check(String.Right(unicodeText, 2) == "é🙂", "Right by code points")
+Check(String.Right(unicodeText, 0) == "", "Right zero")
+Check(String.Right(unicodeText, 99) == unicodeText, "Right beyond length")
+Check(String.Mid(unicodeText, 2) == "é🙂", "Mid without length")
+Check(String.Mid(unicodeText, 2, 1) == "é", "Mid one code point")
+Check(String.Mid(unicodeText, 2, 0) == "", "Mid zero length")
+Check(String.Mid(unicodeText, 4) == "", "Mid at one past end")
+Check(String.Mid(unicodeText, 99) == "", "Mid beyond end")
+Check(String.Chr(233) == "é", "Chr BMP code point")
+Check(String.Chr(128578) == "🙂", "Chr supplementary code point")
+Check(String.Code("é") == 233, "Code BMP code point")
+Check(String.Code("🙂") == 128578, "Code supplementary code point")
+Check(String.Code(String.Chr(0)) == 0, "Chr and Code NUL")
+
+' Case conversion and whitespace trimming, including Unicode whitespace.
+Check(String.Lower("PLAIN ÉCOLE") == "plain école", "Lower Unicode")
+Check(String.LCase("PLAIN ÉCOLE") == "plain école", "LCase alias")
+Check(String.Upper("plain école") == "PLAIN ÉCOLE", "Upper Unicode")
+Check(String.UCase("plain école") == "PLAIN ÉCOLE", "UCase alias")
+Check(String.Trim(String.Chr(160) + "  text  " + String.Chr(160)) == "text", "Trim Unicode whitespace")
+Check(String.TrimLeft("  text  ") == "text  ", "TrimLeft")
+Check(String.LTrim("  text  ") == "text  ", "LTrim alias")
+Check(String.TrimRight("  text  ") == "  text", "TrimRight")
+Check(String.RTrim("  text  ") == "  text", "RTrim alias")
+Check(String.Trim("   ") == "", "Trim whitespace-only text")
+
+' Search results are 1-based code-point positions; an empty search matches at start.
+Check(String.InStr("café", "é") == 4, "InStr Unicode position")
+Check(String.InStr("banana", "na") == 3, "InStr first match")
+Check(String.InStr("banana", "na", 4) == 5, "InStr start position")
+Check(String.InStr("banana", "missing") == 0, "InStr missing text")
+Check(String.InStr("abc", "a", 4) == 0, "InStr start past end")
+Check(String.InStr("abc", "", 4) == 4, "InStr empty search at end")
+Check(String.IndexOf("banana", "na") == 3, "IndexOf alias")
+Check(String.IndexOf("banana", "na", 4) == 5, "IndexOf start alias")
+
+' Split preserves empty fields; Join converts values using PLAIN display forms.
+CheckStrings(String.Split("a,,b,", ","), ["a", "", "b", ""], "Split preserves empty fields")
+CheckStrings(String.Split("", ","), [""], "Split empty input")
+CheckStrings(String.Split("é🙂", ""), ["é", "🙂"], "Split empty delimiter by code point")
+Check(String.Join(["red", "green", "blue"], ", ") == "red, green, blue", "Join strings")
+Check(String.Join([], ",") == "", "Join empty list")
+Check(String.Join([1, True, None, "x"], "|") == "1|True|None|x", "Join mixed values")
+Check(String.Join(["a", "b"], "") == "ab", "Join empty delimiter")
+
+' Replacement, repetition, reversal, and JSON-compatible escaping.
+Check(String.Replace("one fish, two fish", "fish", "bird") == "one bird, two bird", "Replace all matches")
+Check(String.Replace("aaaa", "aa", "b") == "bb", "Replace non-overlapping matches")
+Check(String.Replace("plain", "missing", "x") == "plain", "Replace missing target")
+Check(String.Replace("ab", "", "-") == "-a-b-", "Replace empty target")
+Check(String.Repeat("ab", 3) == "ababab", "Repeat")
+Check(String.Repeat("ab", 0) == "", "Repeat zero")
+Check(String.Repeat("", 4) == "", "Repeat empty text")
+Check(String.Reverse("Aé🙂") == "🙂éA", "Reverse Unicode code points")
+Check(String.Escape("line1" + String.Chr(10) + "line2") == String.Chr(34) + "line1" + String.Chr(92) + "nline2" + String.Chr(34), "Escape control character")
+Check(String.Escape("quote" + String.Chr(34)) == String.Chr(34) + "quote" + String.Chr(92) + String.Chr(34) + String.Chr(34), "Escape quote")
+
+' Padding uses code-point lengths, leaves longer text unchanged, and puts odd
+' center-padding space on the right.
+Check(String.Pad("x", 4) == " x  ", "Pad odd extra space on right")
+Check(String.Pad("x", 2) == "x ", "Pad one space")
+Check(String.Pad("long", 2) == "long", "Pad does not truncate")
+Check(String.Pad("é", 3) == " é ", "Pad Unicode length")
+Check(String.PadLeft("x", 3) == "  x", "PadLeft")
+Check(String.PadLeft("long", 2) == "long", "PadLeft does not truncate")
+Check(String.PadRight("x", 3) == "x  ", "PadRight")
+Check(String.PadRight("long", 2) == "long", "PadRight does not truncate")
+Check(String.Pad("x", 0) == "x", "Pad zero target")
+
+' Quote delimiters are literal and do not escape their contents.
+Check(String.Quote("x") == String.Chr(34) + "x" + String.Chr(34), "Quote default delimiters")
+Check(String.Quote("x", "[") == "[x[", "Quote symmetric custom delimiter")
+Check(String.Quote("x", "[", "]") == "[x]", "Quote separate delimiters")
+Check(String.Quote("", "[", "]") == "[]", "Quote empty text")
+
+' Numeric formatting and parsing aliases, including invalid and non-finite text.
+Check(String.FromNumeric(-12.5) == "-12.5", "FromNumeric")
+Check(String.Str(12.5) == "12.5", "Str alias")
+Check(String.Bin(10) == "1010", "Bin")
+Check(String.Bin(-10) == "-1010", "Bin negative")
+Check(String.Oct(8) == "10", "Oct")
+Check(String.Hex(255) == "ff", "Hex")
+Check(String.IsNumeric("  -12.5  ") == True, "IsNumeric trims whitespace")
+Check(String.IsNumeric("1.25e2") == True, "IsNumeric exponent")
+Check(String.IsNumeric("") == False, "IsNumeric empty input")
+Check(String.IsNumeric("NaN") == False, "IsNumeric rejects NaN")
+Check(String.IsNumeric("Infinity") == False, "IsNumeric rejects infinity")
+Check(String.IsNumeric("1e999") == False, "IsNumeric rejects overflow")
+Check(String.ToNumeric(" 12.5 ") == 12.5, "ToNumeric valid input")
+Check(String.ToNumeric("not numeric") == 0, "ToNumeric invalid input fallback")
+Check(String.TryToNumeric(" 12.5 ").Ok == True, "TryToNumeric valid status")
+Check(String.TryToNumeric(" 12.5 ").Value == 12.5, "TryToNumeric valid value")
+Check(String.TryToNumeric("invalid").Ok == False, "TryToNumeric invalid status")
+Check(String.TryToNumeric("invalid").Value == 0, "TryToNumeric invalid value")
+Check(String.ParseNumeric(" -3.25 ") == -3.25, "ParseNumeric")
+Check(String.ToNumber(" 12.5 ") == 12.5, "ToNumber alias")
+
+System.SetErrorHandler(CheckParseError)
+Var invalidNumeric As Numeric = String.ParseNumeric("not numeric")
+Console.PrintLine("FAIL: ParseNumeric accepted invalid input")
+System.Exit(1)
