@@ -1,0 +1,73 @@
+' Automated stress tests for the active Decimal standard-library API.
+' Run with: go run ./cmd/plain examples/auto/decimal.plain
+
+Var checksPassed As Numeric = 0
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Function CheckNear(actual As Numeric, expected As Numeric, tolerance As Numeric, label As String)
+    Check(Math.Abs(actual - expected) <= tolerance, label)
+End Function
+
+Function CheckPlacesError(errorMessage As String)
+    Check(String.InStr(errorMessage, "Decimal.Round() places must be a whole number from -308 to 308") > 0, "Round rejects fractional places")
+    Console.PrintLine("PASS: Decimal (" + String.FromNumeric(checksPassed) + " checks)")
+    System.Exit(0)
+End Function
+
+Var tolerance As Numeric = 0.0000000001
+
+' Round uses half-away-from-zero semantics at positive and negative ties.
+Check(Decimal.Round(2.5, 0) == 3, "Round positive half tie")
+Check(Decimal.Round(-2.5, 0) == -3, "Round negative half tie")
+Check(Decimal.Round(1.25, 1) == 1.3, "Round positive decimal tie")
+Check(Decimal.Round(-1.25, 1) == -1.3, "Round negative decimal tie")
+Check(Decimal.Round(1.24, 1) == 1.2, "Round below decimal tie")
+Check(Decimal.Round(1.26, 1) == 1.3, "Round above decimal tie")
+Check(Decimal.Round(123.456, 0) == 123, "Round default decimal place")
+Check(Decimal.Round(123.456, 2) == 123.46, "Round positive places")
+Check(Decimal.Round(9.996, 2) == 10, "Round carries into integer part")
+Check(Decimal.Round(1234.56, -1) == 1230, "Round tens")
+Check(Decimal.Round(1234.56, -2) == 1200, "Round hundreds")
+Check(Decimal.Round(149, -2) == 100, "Round below hundred tie")
+Check(Decimal.Round(150, -2) == 200, "Round positive hundred tie")
+Check(Decimal.Round(-150, -2) == -200, "Round negative hundred tie")
+Check(Decimal.Round(0, -308) == 0, "Round zero at lower precision limit")
+Check(Decimal.Round(1.234, -308) == 0, "Round tiny value at lower precision limit")
+CheckNear(Decimal.Round(123.456, 308), 123.456, tolerance, "Round preserves value at upper precision limit")
+CheckNear(Decimal.Round(-123.456, 308), -123.456, tolerance, "Round preserves negative value at upper precision limit")
+
+' Format is fixed-place text: trailing zeros and sign are preserved.
+Check(Decimal.Format(12.5, 2) == "12.50", "Format trailing zeros")
+Check(Decimal.Format(-12.5, 2) == "-12.50", "Format negative value")
+Check(Decimal.Format(12.5, 0) == "13", "Format positive half tie")
+Check(Decimal.Format(-12.5, 0) == "-13", "Format negative half tie")
+Check(Decimal.Format(1.25, 1) == "1.3", "Format decimal half tie")
+Check(Decimal.Format(0, 0) == "0", "Format zero places for zero")
+Check(Decimal.Format(0, 3) == "0.000", "Format zero with fixed places")
+Check(Decimal.Format(1.2, 4) == "1.2000", "Format pads fractional zeros")
+Check(Decimal.Format(-1.2, 3) == "-1.200", "Format negative padding")
+Check(Decimal.Format(123.456, 2) == "123.46", "Format rounds to requested places")
+Check(Decimal.Format(9.996, 2) == "10.00", "Format carries into integer part")
+Check(Decimal.Format(1 / 3, 6) == "0.333333", "Format repeating fraction")
+Check(Decimal.Format(0.0004, 3) == "0.000", "Format rounds small positive value")
+Check(Decimal.Format(-0.0004, 3) == "-0.000", "Format preserves rounded negative sign")
+Check(Decimal.Round(123.456, 2) == String.ToNumeric(Decimal.Format(123.456, 2)), "Round and Format agree away from ties")
+
+' The documented maximum precision is supported without overflowing intermediates.
+Var maxPrecisionText As String = Decimal.Format(1, 1000)
+Check(String.Len(maxPrecisionText) == 1002, "Format maximum precision length")
+Check(String.Left(maxPrecisionText, 2) == "1.", "Format maximum precision prefix")
+Check(String.Right(maxPrecisionText, 4) == "0000", "Format maximum precision suffix")
+
+' Fractional places must report an error instead of being silently truncated.
+System.SetErrorHandler(CheckPlacesError)
+Var invalidRound As Numeric = Decimal.Round(1.25, 1.5)
+Console.PrintLine("FAIL: Decimal.Round accepted fractional places")
+System.Exit(1)

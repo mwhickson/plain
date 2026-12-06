@@ -194,11 +194,26 @@ func TestMathAndDecimalModules(t *testing.T) {
 	if got := callModule(t, decimalModule, "Round", value.NewNumeric(123.456), value.NewNumeric(2)); got.Num != 123.46 {
 		t.Fatalf("Decimal.Round() = %v, want 123.46", got.Num)
 	}
+	if got := callModule(t, decimalModule, "Round", value.NewNumeric(123.456), value.NewNumeric(308)); math.Abs(got.Num-123.456) > 1e-12 {
+		t.Fatalf("Decimal.Round() at maximum precision = %v, want 123.456", got.Num)
+	}
 	if got := callModule(t, decimalModule, "Format", value.NewNumeric(12.5), value.NewNumeric(2)); got.Str != "12.50" {
 		t.Fatalf("Decimal.Format() = %q, want 12.50", got.Str)
 	}
+	if got := callModule(t, decimalModule, "Format", value.NewNumeric(2.5), value.NewNumeric(0)); got.Str != "3" {
+		t.Fatalf("Decimal.Format() tie = %q, want 3", got.Str)
+	}
+	if got := callModule(t, decimalModule, "Format", value.NewNumeric(-2.5), value.NewNumeric(0)); got.Str != "-3" {
+		t.Fatalf("Decimal.Format() negative tie = %q, want -3", got.Str)
+	}
+	if got := callModule(t, decimalModule, "Format", value.NewNumeric(1.25), value.NewNumeric(1)); got.Str != "1.3" {
+		t.Fatalf("Decimal.Format() decimal tie = %q, want 1.3", got.Str)
+	}
 	if _, err := decimalFormat([]value.Value{value.NewNumeric(1), value.NewNumeric(-1)}); err == nil {
 		t.Fatal("Decimal.Format() accepted negative precision")
+	}
+	if _, err := decimalRound([]value.Value{value.NewNumeric(1), value.NewNumeric(1.5)}); err == nil {
+		t.Fatal("Decimal.Round() accepted fractional precision")
 	}
 }
 
