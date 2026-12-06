@@ -83,7 +83,12 @@ func (l *Lexer) NextToken() token.Token {
 	case '/':
 		tok = token.Token{Type: token.SLASH, Literal: string(l.ch), Line: l.line}
 	case '"':
-		tok = token.Token{Type: token.STRING, Literal: l.readString(), Line: l.line}
+		literal, terminated := l.readString()
+		tokType := token.TokenType(token.STRING)
+		if !terminated {
+			tokType = token.ILLEGAL
+		}
+		tok = token.Token{Type: tokType, Literal: literal, Line: l.line}
 	default:
 		if isLetter(l.ch) {
 			tok.Literal = l.readIdentifier()
@@ -149,7 +154,7 @@ func (l *Lexer) readNumber() string {
 	return l.input[position:l.position]
 }
 
-func (l *Lexer) readString() string {
+func (l *Lexer) readString() (string, bool) {
 	position := l.position + 1
 	for {
 		l.readChar()
@@ -157,7 +162,7 @@ func (l *Lexer) readString() string {
 			break
 		}
 	}
-	return l.input[position:l.position]
+	return l.input[position:l.position], l.ch == '"'
 }
 
 func (l *Lexer) skipComment() {
