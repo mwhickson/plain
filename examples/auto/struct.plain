@@ -1,0 +1,99 @@
+' Automated stress tests for the active Struct standard-library API.
+' Run with: go run ./cmd/plain examples/auto/struct.plain
+
+Var checksPassed As Numeric = 0
+
+Struct EmptyRecord
+End Struct
+
+Struct Details
+    Label As String
+    Values As List
+End Struct
+
+Struct Record
+    Name As String
+    Rank As Numeric
+    Details As Details
+    Tags As List
+End Struct
+
+Function Check(condition As Boolean, label As String)
+    If condition == False Then
+        Console.PrintLine("FAIL: " + label)
+        System.Exit(1)
+    End If
+    checksPassed = checksPassed + 1
+End Function
+
+Function CheckStrings(actual As List, expected As List, label As String)
+    Check(List.Len(actual) == List.Len(expected), label + " length")
+    For i As Numeric = 1 To List.Len(expected)
+        Check(actual[i] == expected[i], label + " item " + String.FromNumeric(i))
+    End For
+End Function
+
+' Empty records and default-valued fields are still valid Struct values.
+Var empty As EmptyRecord
+Check(List.Len(Struct.Keys(empty)) == 0, "Keys on empty record")
+Check(Struct.HasKey(empty, "missing") == False, "HasKey on empty record")
+Check(Struct.ContainsKey(empty, "missing") == False, "ContainsKey on empty record")
+Var emptyCopy As EmptyRecord = Struct.Clone(empty)
+Check(List.Len(Struct.Keys(emptyCopy)) == 0, "Clone empty record")
+Var emptyMap As Map = Struct.ToMap(empty)
+Check(Map.Len(emptyMap) == 0, "ToMap empty record")
+Check(List.Len(Map.Keys(emptyMap)) == 0, "ToMap empty record keys")
+
+Var defaults As Record
+CheckStrings(Struct.Keys(defaults), ["Details", "Name", "Rank", "Tags"], "Keys default record sorted")
+Check(Struct.HasKey(defaults, "Name") == True, "HasKey includes default fields")
+Check(Struct.ContainsKey(defaults, "Name") == True, "ContainsKey alias")
+Check(Struct.HasKey(defaults, "name") == False, "HasKey is case-sensitive")
+Check(Struct.ContainsKey(defaults, "missing") == False, "ContainsKey missing field")
+Check(defaults.Name == "", "Default String field")
+Check(defaults.Rank == 0, "Default Numeric field")
+Check(List.Len(defaults.Tags) == 0, "Default List field")
+Check(defaults.Details.Label == "", "Default nested Struct field")
+Check(List.Len(defaults.Details.Values) == 0, "Default nested List field")
+
+' Clone is a deep copy: mutations to nested fields do not affect the source.
+Var source As Record
+source.Name = "Ada"
+source.Rank = 7
+source.Details.Label = "original"
+source.Details.Values = [2, 4, 6]
+source.Tags = ["blue", "green"]
+
+Var clone As Record = Struct.Clone(source)
+Check(clone.Name == "Ada", "Clone copies scalar fields")
+Check(clone.Rank == 7, "Clone copies numeric fields")
+Check(clone.Details.Label == "original", "Clone copies nested Struct")
+Check(clone.Details.Values[2] == 4, "Clone copies nested List")
+Check(clone.Tags[1] == "blue", "Clone copies List field")
+
+clone.Name = "Grace"
+clone.Details.Label = "changed"
+clone.Details.Values = List.Update(clone.Details.Values, 2, 99)
+clone.Tags = List.Append(clone.Tags, "red")
+Check(source.Name == "Ada", "Clone scalar mutation is isolated")
+Check(source.Details.Label == "original", "Clone nested Struct mutation is isolated")
+Check(source.Details.Values[2] == 4, "Clone nested List mutation is isolated")
+Check(List.Len(source.Tags) == 2, "Clone List mutation is isolated")
+Check(clone.Details.Values[2] == 99, "Clone nested List changed")
+Check(List.Len(clone.Tags) == 3, "Clone List changed")
+Check(Struct.HasKey(source, "Details") == True, "HasKey populated field")
+
+' ToMap preserves every field/value, with deterministic lexicographic key order.
+Var converted As Map = Struct.ToMap(source)
+Check(Map.Len(converted) == 4, "ToMap field count")
+CheckStrings(Map.Keys(converted), ["Details", "Name", "Rank", "Tags"], "ToMap sorted key order")
+Check(Map.Get(converted, "Name") == "Ada", "ToMap String value")
+Check(Map.Get(converted, "Rank") == 7, "ToMap Numeric value")
+Check(Map.Get(converted, "Details").Label == "original", "ToMap nested Struct value")
+Check(Map.Get(converted, "missing") == None, "ToMap missing key returns None")
+
+Var convertedDetails As Details = Map.Get(converted, "Details")
+convertedDetails.Label = "map copy"
+Check(source.Details.Label == "original", "ToMap nested value is independent")
+
+Console.PrintLine("PASS: Struct (" + String.FromNumeric(checksPassed) + " checks)")
