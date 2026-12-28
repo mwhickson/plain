@@ -1012,6 +1012,8 @@ func (c *Compiler) defaultValue(typeName string, constructing map[string]bool) (
 		return value.NewBoolean(false), nil
 	case "Function", "None":
 		return value.NewNone(), nil
+	case "Handle":
+		return value.Value{Type: value.ValHandle}, nil
 	case "List":
 		return value.Value{Type: value.ValList, Obj: []value.Value{}}, nil
 	case "Map":

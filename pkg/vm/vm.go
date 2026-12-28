@@ -40,6 +40,7 @@ func NewVM(chunk *bytecode.Chunk) *VM {
 	}
 	modules.GlobalErrorHandler = value.NewNone()
 	modules.SetTestingActionExecutor(vm.executeTestingAction)
+	modules.BeginFormsSession(vm.executeFormsCallback)
 
 	// Setup root frame for main script
 	vm.frames[0] = Frame{
@@ -119,6 +120,86 @@ func (vm *VM) executeTestingAction(action value.Value) (value.Value, error) {
 	vm.ip = savedIP
 	vm.frameIndex = savedFrameIndex
 	return value.NewNone(), nil
+}
+
+// executeFormsCallback runs a PLAIN function/closure from a native GUI event on
+// the UI thread. Like executeTestingAction, it temporarily pushes a VM frame and
+// runs the nested loop, saving and restoring the interrupted VM state. Errors
+// are returned to the caller (Forms.Show) so they surface through normal VM
+// error handling rather than recursively invoking the global error handler.
+func (vm *VM) executeFormsCallback(fn value.Value, args ...value.Value) (value.Value, error) {
+	if fn.Type == value.ValBuiltin {
+		builtin, ok := fn.Obj.(value.BuiltinFunction)
+		if !ok || builtin == nil {
+			return value.NewNone(), fmt.Errorf("Forms callback is malformed")
+		}
+		return builtin(args)
+	}
+
+	var closure *value.ClosureObject
+	switch fn.Type {
+	case value.ValClosure:
+		cl, ok := fn.Obj.(*value.ClosureObject)
+		if !ok || cl == nil {
+			return value.NewNone(), fmt.Errorf("Forms callback is malformed")
+		}
+		closure = cl
+	case value.ValFunction:
+		fobj, ok := fn.Obj.(*value.FunctionObject)
+		if !ok || fobj == nil {
+			return value.NewNone(), fmt.Errorf("Forms callback is malformed")
+		}
+		closure = &value.ClosureObject{Fn: fobj, Free: nil}
+	default:
+		return value.NewNone(), fmt.Errorf("Forms callback must be a Function or Closure, got %s", fn.Type)
+	}
+	if closure.Fn == nil {
+		return value.NewNone(), fmt.Errorf("Forms callback has no body")
+	}
+	// Allow both zero-argument handlers and handlers that accept the event arg.
+	if len(args) > closure.Fn.ParamCount {
+		args = args[:closure.Fn.ParamCount]
+	}
+	if vm.frameIndex >= len(vm.frames) {
+		return value.NewNone(), fmt.Errorf("Forms callback call stack overflow")
+	}
+
+	savedIP := vm.ip
+	savedLine := vm.line
+	savedFrameIndex := vm.frameIndex
+	vm.frames[savedFrameIndex-1].ip = savedIP
+
+	basePtr := len(vm.stack)
+	for _, arg := range args {
+		vm.Push(cloneValue(arg))
+	}
+	for i := len(args); i < closure.Fn.LocalVarCount; i++ {
+		vm.Push(value.NewNone())
+	}
+
+	vm.stopRunLoop = false
+	vm.stopFrameIndex = savedFrameIndex
+	vm.frames[vm.frameIndex] = Frame{
+		closure:     closure,
+		ip:          closure.Fn.InstructionStartIndex,
+		basePointer: basePtr,
+	}
+	vm.frameIndex++
+	vm.ip = closure.Fn.InstructionStartIndex
+
+	err := vm.runLoop()
+
+	vm.stopRunLoop = false
+	vm.stopFrameIndex = 0
+	vm.frameIndex = savedFrameIndex
+	vm.ip = savedIP
+	vm.line = savedLine
+	var result value.Value = value.NewNone()
+	if len(vm.stack) > basePtr {
+		result = cloneValue(vm.stack[len(vm.stack)-1])
+	}
+	vm.stack = vm.stack[:basePtr]
+	return result, err
 }
 
 // Helper to execute a user-defined function/closure error handler

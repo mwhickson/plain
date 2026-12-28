@@ -1,5 +1,9 @@
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
+github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5MLg=
+github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
+github.com/gen2brain/iup-go/iup v0.42.0 h1:YBadiu1HemRHaQkg1GVIdipzvNSG5SAmybWiF3IqbBI=
+github.com/gen2brain/iup-go/iup v0.42.0/go.mod h1:gzczpN2sDrz64txWVGRIBFoat/fXhKLugB6SSfgyk0w=
 github.com/goodsign/monday v1.0.3 h1:rexc7DUnA4nPh4AmrKFEWTB5f0B6vP6Jsk5QcaQPtNU=
 github.com/goodsign/monday v1.0.3/go.mod h1:r4T4breXpoFwspQNM+u2sLxJb2zyTaxVGqUfTBjWOu8=
 github.com/google/pprof v0.0.0-20261016150608-1facf8f91b50 h1:PlNWJRxu5APSV0pWqfIsZ0qt9OOGHSWfZQ4zvx+WgWs=

@@ -89,7 +89,7 @@ func equalValues(a, b Value, seen map[compositePair]struct{}) bool {
 		left, leftOK := a.Obj.(*IteratorObject)
 		right, rightOK := b.Obj.(*IteratorObject)
 		return leftOK && rightOK && left != nil && left == right
-	case ValDatabase, ValTransaction, ValXMLNode:
+	case ValDatabase, ValTransaction, ValXMLNode, ValHandle:
 		left, right := reflect.ValueOf(a.Obj), reflect.ValueOf(b.Obj)
 		return left.IsValid() && right.IsValid() &&
 			left.Kind() == reflect.Ptr && right.Kind() == reflect.Ptr &&

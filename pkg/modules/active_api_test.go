@@ -34,6 +34,7 @@ func TestActiveModuleExportSurface(t *testing.T) {
 		"Debugging":   {"Dump", "Inspect", "SetEnabled", "Trace"},
 		"Log":         {"Debug", "Error", "Info", "SetLevel", "SetOutputFile", "Warn", "Warning"},
 		"Locale":      {"Current", "FormatCurrency", "FormatDate", "FormatNumber", "GetSystemLocale"},
+		"Forms":       {"AddButton", "AddCheckBox", "AddDropdown", "AddLabel", "AddMultiLineTextBox", "AddRadioButton", "AddTextBox", "Close", "CreateWindow", "Get", "InputBox", "Message", "MessageBox", "On", "OpenFile", "Print", "SaveFile", "Set", "SetItems", "SetMenu", "Show", "ShowModal", "Stop"},
 	}
 	for _, module := range StandardModules() {
 		exports := module.Value.Obj.(map[string]value.Value)

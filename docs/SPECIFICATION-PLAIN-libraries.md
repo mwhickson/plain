@@ -29,7 +29,7 @@ Modules are global Struct namespaces registered at compile time and bound to low
 | Email | Candidate | — | SMTP messaging |
 | Environment | Active | 10 | Process environment and paths |
 | File | Active | 7 | Whole-file text and byte I/O |
-| Forms | Reserved | — | Desktop GUI |
+| Forms | Active | 21 | Native desktop GUI |
 | Image | Planned | — | Raster image operations |
 | Input | Planned | — | Keyboard and pointer input |
 | JSON | Active | 13 | JSON encoding and traversal |
@@ -190,17 +190,62 @@ Synchronous whole-file text and byte operations. Errors should include the relev
 | `WriteBytes(path, byteValues)` | path and List of whole numbers `0..255` | Creates/replaces file; returns `None`. |
 | `WriteText(path, content)` | path and String | Creates or replaces file; returns `None`. |
 
-### Forms — Reserved
+### Forms — Active
 
-Platform GUI windows and controls. Event/callback model and lifecycle need to fit PLAIN closures.
+Cross-platform native desktop windows and controls via `github.com/gen2brain/iup-go` (slot 21). Controls are OS-native widgets (Win32, Cocoa, GTK3), not a custom-rendered canvas. Builds with `CGO_ENABLED=0` using `purego` and embedded prebuilt IUP libraries; Linux still requires GTK3 runtime libraries at launch.
+
+Windows, controls, and menus are opaque `Handle` values (`ValHandle`). Handles are copied by value but compared by identity and must be destroyed explicitly with `Close`; destroying a window destroys its child controls. All callbacks run on the UI thread inside the VM via a re-entrant frame, so PLAIN functions and closures work directly as event handlers. `iup.Open()` happens once per process; callbacks registered by an earlier REPL session are ignored after a new VM starts.
 
 | Function | Parameters | Returns / behavior |
 |---|---|---|
-| `AddButton(window, label, onClick)` | window, caption, callback | Button handle. |
-| `AddTextBox(window [, initialText])` | window and optional initial text | Text box handle. |
-| `CreateWindow(title, width, height)` | title and dimensions | Window handle. |
-| `Show(window)` | window handle | Displays window; modal form returns on close. |
-| `ShowModal(window)` | window handle | See `Show(window)`. |
+| `AddButton(window, label, onClick)` | window handle, caption String, optional callback | Button `Handle`; `onClick` receives the button handle (if it takes an argument). |
+| `AddCheckBox(window, label [, onChange])` | window, caption, optional callback | CheckBox `Handle`; callback receives `(handle, "YES"/"NO")`. |
+| `AddDropdown(window, items [, onChange])` | window, List of Strings, optional callback | Dropdown `Handle`; first item selected by default; callback receives `(handle, valueString)`. |
+| `AddLabel(window, text)` | window, String | Label `Handle` (word-wrapped). |
+| `AddMultiLineTextBox(window [, initialText [, onChange]])` | window, optional String, optional callback | Multi-line TextBox `Handle` with scrollbars; callback receives `(handle, newText)`. |
+| `AddRadioButton(window, label, group [, onChange])` | window, caption, group String, optional callback | RadioButton `Handle`; first button in a group is selected by default; callback receives `(handle, "YES"/"NO")`. |
+| `AddTextBox(window [, initialText [, onChange]])` | window, optional String, optional callback | Single-line TextBox `Handle`; callback receives `(handle, newText)`. |
+| `Close(handle)` | any `Handle` | Destroys the handle and its descendants; returns `None`. |
+| `CreateWindow(title [, width [, height]])` | title String, optional Numeric dimensions (default `480x320`) | Window `Handle`. |
+| `Get(handle, property)` | `Handle`, property String | Property as String, Boolean, or Numeric (see below). |
+| `InputBox(title, prompt [, initial [, maxLength]])` | Strings, optional initial String and Numeric length (default 256) | Struct `{Accepted: Boolean, Text: String}`. |
+| `Message(title, text)` | Strings | Shows a native OK message box; returns `None`. |
+| `MessageBox(title, text [, buttons [, icon]])` | Strings; buttons `OK`/`OKCancel`/`YesNo`/`YesNoCancel`, icon `Message`/`Error`/`Warning`/`Question`/`Info` | String response: `"OK"`, `"Cancel"`, `"Yes"`, or `"No"`. |
+| `On(handle, event, callback)` | `Handle`, event String, Function/Closure | Registers an event handler; returns `None`. |
+| `OpenFile([title [, filter]])` | optional title and filter Strings | Struct `{Accepted: Boolean, Path: String}`. |
+| `Print([text])` | optional String | Opens the native print setup dialog; returns `None` (see limitations). |
+| `SaveFile([defaultPath [, title [, filter]]])` | optional Strings | Struct `{Accepted: Boolean, Path: String}`. |
+| `Set(handle, property, value)` | `Handle`, property String, String/Numeric/Boolean | Updates a property; returns `None`. |
+| `SetItems(handle, items)` | Dropdown `Handle`, List of Strings | Replaces dropdown items and selects the first. |
+| `SetMenu(window, menu)` | window `Handle`, nested List | Attaches a native menubar (see menu format below). |
+| `Show(window)` | window `Handle` | Displays the window and runs the UI loop until the window closes or `Stop` is called. |
+| `ShowModal(window)` | window `Handle` | See `Show(window)`. |
+| `Stop()` | none | Exits the UI loop cleanly; returns `None`. |
+
+**Properties** (case-insensitive; accepted by `Set`/`Get`):
+- `Text`, `Title`, `Caption`: caption of Label, Button, CheckBox, RadioButton, or Window; text of TextBox; 1-based selection index of Dropdown.
+- `Value`: `VALUE` of TextBox, Dropdown, CheckBox, or RadioButton (Boolean-style `"YES"`/`"NO"` for toggles; use `Checked` instead).
+- `Checked`, `Enabled`, `ReadOnly`: Boolean properties (`Set` accepts Boolean, Numeric, or `"Yes"`/`"No"`; `Get` returns Boolean).
+- `Selected`: 1-based Numeric selection index for Dropdown.
+- `Size`: `"WxH"` string for a Window (a minimum/natural size; the native layout may grow it).
+- Uppercase backend attribute names (e.g. `"MARGIN"`, `"1"`) are accepted as an escape hatch.
+
+**Events** for `On` (callback arguments are trimmed to the callback's parameter count, so zero-argument handlers are valid):
+- `"Click"` / `"ACTION"`: `(handle, value)` where `value` is the text/state for toggles, dropdowns, and text boxes.
+- `"Change"` / `"VALUECHANGED"`: `(handle, value)`.
+- `"Close"` / `"CLOSE"`: `(window)`; returning `False` vetoes the close.
+- `"PostMessage"` / `"POSTMESSAGE"`: `(handle, payload)`; delivers a message sent to the UI thread from another goroutine.
+
+**Menu format** — nested Lists, where each entry is `[title, childrenOrAction]` (or `["-"]` for a separator). A List in the second position creates a submenu; a Function/Closure creates a clickable item:
+
+```plain
+Forms.SetMenu(win, [
+    ["File", [["Open...", OnOpen], ["-"], ["Exit", Forms.Stop]]],
+    ["Help", [["About", OnAbout]]]
+])
+```
+
+**Limitations:** `Print` opens the native print dialog but does not send `text` to a printer yet; controls are stacked vertically in a single `Vbox` (no row/column layout manager yet); GTK3 runtime libraries are required on Linux; callbacks from an expired REPL session are ignored. See `examples/forms.plain` for a complete program.
 
 ### Image — Planned
 
@@ -545,7 +590,8 @@ Unix-millisecond timestamps and delays. Timestamps are Numeric milliseconds sinc
 3. **Network — active**: Request-scoped headers, query, body, timeout, redirect, and TLS options with one consistent response Struct.
 4. **XML — active**: Strict parsing without DTDs or entity resolution, a documented XPath-like query subset, and normalized serialization.
 5. **Debugging, Log, and Locale — active**: Runtime diagnostics, structured application logging, and explicit-locale presentation are available.
-6. **Image, Sound, PDF, Canvas, Input, and Forms**: Defer until the process, callback, handle, rendering, and event-lifetime models are settled. These can be split into generation-only or lightweight subsets where useful.
+6. **Forms — active**: Native GUI widgets via `iup-go` behind a backend-neutral adapter with a re-entrant VM callback executor. See `examples/forms.plain`.
+7. **Image, Sound, PDF, Canvas, and Input**: Defer until the process, callback, handle, and rendering/layout models are settled. These can be split into generation-only or lightweight subsets where useful.
 
 Keep Email as a candidate until credential and delivery policy are specified; keep Email and Security-sensitive capabilities behind explicit configuration.
 

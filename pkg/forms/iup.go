@@ -1,0 +1,686 @@
+package forms
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/gen2brain/iup-go/iup"
+)
+
+// iupBackend implements Backend using native OS controls via iup-go.
+type iupBackend struct {
+	next   Handle
+	ih     map[Handle]iup.Ihandle
+	kind   map[Handle]Kind
+	events map[Handle]map[string]EventFunc
+	// container is the IUP layout box to which child controls are appended.
+	container map[Handle]iup.Ihandle
+	// radios maps a named RadioButton group to its inner Vbox container.
+	radios map[string]iup.Ihandle
+	// radioGroups tracks which group each radio handle belongs to.
+	radioGroups map[Handle]string
+	// parent tracks ownership so destroying a form cleans up its descendants.
+	parent map[Handle]Handle
+	// menuActions stores leaf menu actions by title for harness invocation.
+	menuActions map[string]func()
+}
+
+func NewIUPBackend() Backend {
+	return &iupBackend{
+		next:        1,
+		ih:          make(map[Handle]iup.Ihandle),
+		kind:        make(map[Handle]Kind),
+		events:      make(map[Handle]map[string]EventFunc),
+		container:   make(map[Handle]iup.Ihandle),
+		radios:      make(map[string]iup.Ihandle),
+		radioGroups: make(map[Handle]string),
+		parent:      make(map[Handle]Handle),
+		menuActions: make(map[string]func()),
+	}
+}
+
+func (b *iupBackend) alloc(h iup.Ihandle, kind Kind, parent Handle, container iup.Ihandle) Handle {
+	id := b.next
+	b.next++
+	b.ih[id] = h
+	b.kind[id] = kind
+	b.container[id] = container
+	b.events[id] = make(map[string]EventFunc)
+	b.parent[id] = parent
+	return id
+}
+
+func (b *iupBackend) lookup(h Handle) (iup.Ihandle, error) {
+	ih, ok := b.ih[h]
+	if !ok || ih == 0 {
+		return 0, fmt.Errorf("forms/iup: unknown handle %d", h)
+	}
+	return ih, nil
+}
+
+func (b *iupBackend) Init() error {
+	if iup.IsOpened() {
+		return nil
+	}
+	if iup.Open() == iup.ERROR {
+		return fmt.Errorf("forms/iup: IupOpen failed (no display?)")
+	}
+	return nil
+}
+
+func (b *iupBackend) Close() {
+	if iup.IsOpened() {
+		iup.Close()
+	}
+	b.ih = make(map[Handle]iup.Ihandle)
+	b.events = make(map[Handle]map[string]EventFunc)
+	b.container = make(map[Handle]iup.Ihandle)
+	b.radios = make(map[string]iup.Ihandle)
+	b.radioGroups = make(map[Handle]string)
+	b.parent = make(map[Handle]Handle)
+	b.menuActions = make(map[string]func())
+}
+
+func mapAction(a Action) int {
+	switch a {
+	case Veto:
+		return iup.IGNORE
+	case Close:
+		return iup.CLOSE
+	default:
+		return iup.DEFAULT
+	}
+}
+
+func (b *iupBackend) CreateForm(title string, menu []MenuItem) (Handle, error) {
+	box := iup.Vbox()
+	iup.SetAttribute(box, "MARGIN", "8x8")
+	iup.SetAttribute(box, "GAP", "4")
+	dlg := iup.Dialog(box)
+	iup.SetAttribute(dlg, "TITLE", title)
+	iup.SetAttribute(dlg, "SIZE", "480x320")
+	if len(menu) > 0 {
+		iup.SetAttributeHandle(dlg, "MENU", b.buildMenu(menu))
+	}
+	return b.alloc(dlg, Form, Zero, box), nil
+}
+
+func (b *iupBackend) buildMenu(items []MenuItem) iup.Ihandle {
+	children := make([]iup.Ihandle, 0, len(items))
+	for _, item := range items {
+		if len(item.Children) > 0 {
+			children = append(children, iup.Submenu(item.Title, b.buildMenu(item.Children)))
+			continue
+		}
+		if item.Title == "-" {
+			children = append(children, iup.MenuSeparator())
+			continue
+		}
+		mi := iup.MenuItem(item.Title)
+		if item.Action != nil {
+			action := item.Action
+			b.menuActions[item.Title] = action
+			iup.SetCallback(mi, "ACTION", iup.ActionFunc(func(iup.Ihandle) int {
+				action()
+				return iup.DEFAULT
+			}))
+		}
+		children = append(children, mi)
+	}
+	return iup.Menu(children...)
+}
+
+func (b *iupBackend) SetMenu(h Handle, menu []MenuItem) error {
+	ih, err := b.lookup(h)
+	if err != nil {
+		return err
+	}
+	if b.kind[h] != Form {
+		return fmt.Errorf("forms/iup: SetMenu requires a Form, got %s", b.kind[h])
+	}
+	iup.SetAttributeHandle(ih, "MENU", b.buildMenu(menu))
+	return nil
+}
+
+func (b *iupBackend) CreateControl(parent Handle, spec ControlSpec) (Handle, error) {
+	if _, err := b.lookup(parent); err != nil {
+		return 0, err
+	}
+	parentBox, ok := b.container[parent]
+	if !ok || parentBox == 0 {
+		return 0, fmt.Errorf("forms/iup: parent %d is not a container", parent)
+	}
+
+	var (
+		h         iup.Ihandle
+		kind      = spec.Kind
+		groupName = spec.Group
+	)
+
+	switch spec.Kind {
+	case Label:
+		h = iup.Label(spec.Title)
+		if spec.Value != "" {
+			iup.SetAttribute(h, "TITLE", spec.Value)
+		}
+		iup.SetAttribute(h, "WORDWRAP", "YES")
+
+	case Button:
+		h = iup.Button(spec.Title)
+		if spec.Value != "" {
+			iup.SetAttribute(h, "TITLE", spec.Value)
+		}
+
+	case TextBox:
+		if spec.Multiline {
+			h = iup.MultiLine()
+			iup.SetAttribute(h, "SCROLLBARS", "YES")
+		} else {
+			h = iup.Text()
+		}
+		iup.SetAttribute(h, "VALUE", spec.Value)
+
+	case Dropdown:
+		h = iup.List()
+		iup.SetAttribute(h, "DROPDOWN", "YES")
+		// IUP List items use numeric attributes "1", "2", ... before mapping;
+		// APPEND belongs to IupText's edit box and is ignored here.
+		for i, item := range spec.Items {
+			iup.SetAttributeId(h, "", i+1, item)
+		}
+		if spec.Value != "" {
+			iup.SetAttribute(h, "VALUE", spec.Value)
+		} else if len(spec.Items) > 0 {
+			iup.SetAttribute(h, "VALUE", "1")
+		}
+
+	case RadioButton:
+		if groupName == "" {
+			groupName = "default"
+		}
+		childBox, exists := b.radios[groupName]
+		if !exists {
+			inner := iup.Vbox()
+			radioBox := iup.Radio(inner)
+			iup.Append(parentBox, radioBox)
+			b.radios[groupName] = inner
+			childBox = inner
+		}
+		h = iup.Toggle(spec.Title)
+		iup.SetAttribute(h, "RADIO", "YES")
+		// A radio group always needs one selected member; pick the first when
+		// the caller did not explicitly check any button.
+		if spec.Checked || !exists {
+			iup.SetAttribute(h, "VALUE", "YES")
+		} else {
+			iup.SetAttribute(h, "VALUE", "NO")
+		}
+		iup.Append(childBox, h)
+		id := b.alloc(h, kind, parent, childBox)
+		b.radioGroups[id] = groupName
+		return id, nil
+
+	case CheckBox:
+		h = iup.Toggle(spec.Title)
+		iup.SetAttribute(h, "RADIO", "NO")
+		if spec.Checked {
+			iup.SetAttribute(h, "VALUE", "YES")
+		} else {
+			iup.SetAttribute(h, "VALUE", "NO")
+		}
+
+	default:
+		return 0, fmt.Errorf("forms/iup: unsupported control kind %q", spec.Kind)
+	}
+
+	iup.Append(parentBox, h)
+	return b.alloc(h, kind, parent, 0), nil
+}
+
+// resolveProperty maps backend-neutral property names onto IUP attributes.
+// Uppercase attribute names are accepted as an explicit backend escape hatch.
+func resolveProperty(kind Kind, key string, writing bool) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "text", "caption", "title":
+		switch kind {
+		case TextBox:
+			return "VALUE", nil
+		case Dropdown:
+			// VALUE is the 1-based selected index. VALUESTRING is only
+			// populated once the native combo box is mapped.
+			return "VALUE", nil
+		case Form, Label, Button, CheckBox, RadioButton:
+			return "TITLE", nil
+		}
+	case "value":
+		return "VALUE", nil
+	case "checked":
+		return "VALUE", nil
+	case "enabled", "active":
+		return "ACTIVE", nil
+	case "readonly":
+		return "READONLY", nil
+	case "size":
+		if kind == Form {
+			return "SIZE", nil
+		}
+	}
+	if isRawAttribute(key) {
+		return key, nil
+	}
+	return "", fmt.Errorf("forms/iup: unsupported property %q for %s", key, kind)
+}
+
+func isRawAttribute(key string) bool {
+	if key == "" {
+		return false
+	}
+	for _, r := range key {
+		if !((r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func (b *iupBackend) Set(h Handle, key, value string) error {
+	ih, err := b.lookup(h)
+	if err != nil {
+		return err
+	}
+	attr, err := resolveProperty(b.kind[h], key, true)
+	if err != nil {
+		return err
+	}
+	iup.SetAttribute(ih, attr, value)
+	return nil
+}
+
+func (b *iupBackend) Get(h Handle, key string) (string, error) {
+	ih, err := b.lookup(h)
+	if err != nil {
+		return "", err
+	}
+	attr, err := resolveProperty(b.kind[h], key, false)
+	if err != nil {
+		return "", err
+	}
+	return iup.GetAttribute(ih, attr), nil
+}
+
+func (b *iupBackend) SetItems(h Handle, items []string) error {
+	ih, err := b.lookup(h)
+	if err != nil {
+		return err
+	}
+	if b.kind[h] != Dropdown {
+		return fmt.Errorf("forms/iup: SetItems requires a Dropdown, got %s", b.kind[h])
+	}
+	// Remove existing items before repopulating (setting "1" to "" clears the list).
+	iup.SetAttributeId(ih, "", 1, "")
+	for i, item := range items {
+		iup.SetAttributeId(ih, "", i+1, item)
+	}
+	if len(items) > 0 {
+		iup.SetAttribute(ih, "VALUE", "1")
+	}
+	return nil
+}
+
+func (b *iupBackend) SetSize(h Handle, width, height int) error {
+	ih, err := b.lookup(h)
+	if err != nil {
+		return err
+	}
+	if b.kind[h] != Form {
+		return fmt.Errorf("forms/iup: SetSize requires a Form, got %s", b.kind[h])
+	}
+	if width <= 0 || height <= 0 {
+		return fmt.Errorf("forms/iup: invalid size %dx%d", width, height)
+	}
+	iup.SetAttribute(ih, "SIZE", strconv.Itoa(width)+"x"+strconv.Itoa(height))
+	return nil
+}
+
+// On attaches an event handler. Supported events:
+//   - "ACTION" on Button, MenuItem, TextBox, Dropdown, CheckBox, RadioButton
+//   - "VALUECHANGED" on TextBox
+//   - "CLOSE" on Form (may veto)
+//   - "POSTMESSAGE" on any handle (UI-thread delivery from other goroutines)
+func (b *iupBackend) On(h Handle, event string, fn EventFunc) error {
+	ih, err := b.lookup(h)
+	if err != nil {
+		return err
+	}
+	kind := b.kind[h]
+	dispatch := func(name, value string) Action {
+		if f := b.events[h][name]; f != nil {
+			return f(Event{Source: h, Name: name, Value: value})
+		}
+		return Continue
+	}
+
+	switch event {
+	case "POSTMESSAGE":
+		iup.SetCallback(ih, "POSTMESSAGE_CB", iup.PostMessageFunc(func(_ iup.Ihandle, name string, _ int, _ any) int {
+			return mapAction(dispatch("POSTMESSAGE", name))
+		}))
+
+	case "VALUECHANGED":
+		iup.SetCallback(ih, "VALUECHANGED_CB", iup.ValueChangedFunc(func(_ iup.Ihandle) int {
+			return mapAction(dispatch("VALUECHANGED", iup.GetAttribute(ih, "VALUE")))
+		}))
+
+	case "ACTION":
+		switch kind {
+		case Button:
+			iup.SetCallback(ih, "ACTION", iup.ActionFunc(func(_ iup.Ihandle) int {
+				return mapAction(dispatch("ACTION", ""))
+			}))
+		case TextBox:
+			iup.SetCallback(ih, "ACTION", iup.TextActionFunc(func(_ iup.Ihandle, _ int, value string) int {
+				return mapAction(dispatch("ACTION", value))
+			}))
+		case Dropdown:
+			iup.SetCallback(ih, "ACTION", iup.ListActionFunc(func(_ iup.Ihandle, text string, _ int, _ int) int {
+				return mapAction(dispatch("ACTION", text))
+			}))
+		case CheckBox, RadioButton:
+			iup.SetCallback(ih, "ACTION", iup.ToggleActionFunc(func(_ iup.Ihandle, _ int) int {
+				return mapAction(dispatch("ACTION", iup.GetAttribute(ih, "VALUE")))
+			}))
+		default:
+			return fmt.Errorf("forms/iup: ACTION not supported on %s", kind)
+		}
+
+	case "CLOSE":
+		if kind != Form {
+			return fmt.Errorf("forms/iup: CLOSE only supported on Form")
+		}
+		iup.SetCallback(ih, "CLOSE_CB", iup.CloseFunc(func(_ iup.Ihandle) int {
+			if dispatch("CLOSE", "") == Veto {
+				return iup.IGNORE
+			}
+			return iup.CLOSE
+		}))
+
+	default:
+		return fmt.Errorf("forms/iup: unknown event %q", event)
+	}
+	b.events[h][event] = fn
+	return nil
+}
+
+func (b *iupBackend) Show(h Handle) error {
+	ih, err := b.lookup(h)
+	if err != nil {
+		return err
+	}
+	if iup.Show(ih) == iup.ERROR {
+		return fmt.Errorf("forms/iup: Show failed")
+	}
+	return nil
+}
+
+func (b *iupBackend) Run() (int, error) {
+	return iup.MainLoop(), nil
+}
+
+func (b *iupBackend) Step() { iup.LoopStep() }
+
+func (b *iupBackend) Stop() { iup.ExitLoop() }
+
+// drop removes a handle and its descendants from adapter bookkeeping.
+// IUP's Destroy recursively destroys child elements, so no per-child IUP call
+// is needed here.
+func (b *iupBackend) drop(h Handle) {
+	if _, ok := b.ih[h]; !ok {
+		return
+	}
+	for id, p := range b.parent {
+		if p == h {
+			b.drop(id)
+		}
+	}
+	delete(b.ih, h)
+	delete(b.events, h)
+	delete(b.container, h)
+	delete(b.kind, h)
+	delete(b.parent, h)
+	if group, ok := b.radioGroups[h]; ok {
+		delete(b.radioGroups, h)
+		stillUsed := false
+		for _, g := range b.radioGroups {
+			if g == group {
+				stillUsed = true
+				break
+			}
+		}
+		if !stillUsed {
+			delete(b.radios, group)
+		}
+	}
+}
+
+func (b *iupBackend) Destroy(h Handle) {
+	ih, ok := b.ih[h]
+	if !ok || ih == 0 {
+		return
+	}
+	iup.Destroy(ih)
+	b.drop(h)
+}
+
+func (b *iupBackend) Post(h Handle, payload string) {
+	ih, ok := b.ih[h]
+	if !ok || ih == 0 {
+		return
+	}
+	iup.PostMessage(ih, payload, 0, nil)
+}
+
+func (b *iupBackend) Kind(h Handle) (Kind, error) {
+	if _, err := b.lookup(h); err != nil {
+		return "", err
+	}
+	return b.kind[h], nil
+}
+
+// ActiveCallbacks reports the number of event handlers registered on live handles.
+func (b *iupBackend) ActiveCallbacks() int {
+	n := 0
+	for _, ev := range b.events {
+		n += len(ev)
+	}
+	return n
+}
+
+func (b *iupBackend) Handler(h Handle, event string) (EventFunc, error) {
+	if _, err := b.lookup(h); err != nil {
+		return nil, err
+	}
+	return b.events[h][event], nil
+}
+
+func (b *iupBackend) FireMenu(title string) bool {
+	fn := b.menuActions[title]
+	if fn == nil {
+		return false
+	}
+	fn()
+	return true
+}
+
+// ProbeDialogs constructs every native dialog and checks key attributes
+// without popping them (no user interaction required).
+func (b *iupBackend) ProbeDialogs() ([]string, error) {
+	var checked []string
+
+	open := iup.FileDlg()
+	iup.SetAttribute(open, "DIALOGTYPE", "OPEN")
+	iup.SetAttribute(open, "TITLE", "Open File")
+	iup.SetAttribute(open, "FILTER", "*.txt;*.plain")
+	iup.SetAttribute(open, "FILTERINFO", "Text and PLAIN files")
+	iup.SetAttribute(open, "MULTIPLEFILES", "NO")
+	if got := iup.GetAttribute(open, "DIALOGTYPE"); got != "OPEN" {
+		iup.Destroy(open)
+		return checked, fmt.Errorf("FileDlg DIALOGTYPE = %q", got)
+	}
+	if got := iup.GetAttribute(open, "FILTER"); got != "*.txt;*.plain" {
+		iup.Destroy(open)
+		return checked, fmt.Errorf("FileDlg FILTER = %q", got)
+	}
+	iup.Destroy(open)
+	checked = append(checked, "FileDlg(OPEN)")
+
+	save := iup.FileDlg()
+	iup.SetAttribute(save, "DIALOGTYPE", "SAVE")
+	iup.SetAttribute(save, "TITLE", "Save File")
+	iup.SetAttribute(save, "FILE", "untitled.txt")
+	if got := iup.GetAttribute(save, "DIALOGTYPE"); got != "SAVE" {
+		iup.Destroy(save)
+		return checked, fmt.Errorf("FileDlg SAVE DIALOGTYPE = %q", got)
+	}
+	iup.Destroy(save)
+	checked = append(checked, "FileDlg(SAVE)")
+
+	printDlg := iup.PrintDlg()
+	iup.SetAttribute(printDlg, "TITLE", "Print")
+	iup.Destroy(printDlg)
+	checked = append(checked, "PrintDlg")
+
+	msg := iup.MessageDlg()
+	iup.SetAttribute(msg, "TITLE", "Question")
+	iup.SetAttribute(msg, "VALUE", "Continue?")
+	iup.SetAttribute(msg, "BUTTONS", "OKCANCEL")
+	iup.SetAttribute(msg, "DIALOGTYPE", "QUESTION")
+	if got := iup.GetAttribute(msg, "BUTTONS"); got != "OKCANCEL" {
+		iup.Destroy(msg)
+		return checked, fmt.Errorf("MessageDlg BUTTONS = %q", got)
+	}
+	iup.Destroy(msg)
+	checked = append(checked, "MessageDlg(OKCANCEL)")
+
+	return checked, nil
+}
+
+func (b *iupBackend) fileDialog(dialogType, title, initial, filter string) (DialogResult, error) {
+	dlg := iup.FileDlg()
+	defer iup.Destroy(dlg)
+	iup.SetAttribute(dlg, "DIALOGTYPE", dialogType)
+	iup.SetAttribute(dlg, "TITLE", title)
+	if initial != "" {
+		iup.SetAttribute(dlg, "FILE", initial)
+	}
+	if filter != "" {
+		iup.SetAttribute(dlg, "FILTER", filter)
+	}
+	iup.Popup(dlg, iup.CURRENT, iup.CURRENT)
+	if iup.GetInt(dlg, "STATUS") == -1 {
+		return DialogResult{Accepted: false}, nil
+	}
+	return DialogResult{Path: iup.GetAttribute(dlg, "VALUE"), Accepted: true}, nil
+}
+
+func (b *iupBackend) OpenFile(title, filter string) (DialogResult, error) {
+	if title == "" {
+		title = "Open File"
+	}
+	if filter == "" {
+		filter = "*.txt;*.plain;*.*"
+	}
+	return b.fileDialog("OPEN", title, "", filter)
+}
+
+func (b *iupBackend) SaveFile(defaultPath, title, filter string) (DialogResult, error) {
+	if title == "" {
+		title = "Save File"
+	}
+	if filter == "" {
+		filter = "*.txt;*.plain;*.*"
+	}
+	return b.fileDialog("SAVE", title, defaultPath, filter)
+}
+
+func (b *iupBackend) Print(text string) error {
+	dlg := iup.PrintDlg()
+	defer iup.Destroy(dlg)
+	iup.SetAttribute(dlg, "TITLE", "Print")
+	iup.Popup(dlg, iup.CURRENT, iup.CURRENT)
+	// IUP's PrintDlg configures a native print dialog; it does not itself send
+	// text to a printer. Documented as a known limitation in SPEC.md §7.
+	return nil
+}
+
+func (b *iupBackend) Message(title, text string) {
+	iup.Message(title, text)
+}
+
+func (b *iupBackend) MessageBox(title, text string, buttons MessageBoxButtons, icon MessageBoxIcon) (MessageBoxResponse, error) {
+	dlg := iup.MessageDlg()
+	defer iup.Destroy(dlg)
+	iup.SetAttribute(dlg, "TITLE", title)
+	iup.SetAttribute(dlg, "VALUE", text)
+	iup.SetAttribute(dlg, "BUTTONS", string(buttons))
+	if icon != "" {
+		iup.SetAttribute(dlg, "DIALOGTYPE", string(icon))
+	}
+	iup.Popup(dlg, iup.CURRENT, iup.CURRENT)
+	response := iup.GetInt(dlg, "BUTTONRESPONSE")
+	return mapButtonResponse(buttons, response)
+}
+
+func mapButtonResponse(buttons MessageBoxButtons, response int) (MessageBoxResponse, error) {
+	switch buttons {
+	case OK:
+		if response == 1 {
+			return ResponseOK, nil
+		}
+	case OKCancel:
+		if response == 1 {
+			return ResponseOK, nil
+		}
+		if response == 2 {
+			return ResponseCancel, nil
+		}
+	case YesNo:
+		if response == 1 {
+			return ResponseYes, nil
+		}
+		if response == 2 {
+			return ResponseNo, nil
+		}
+	case YesNoCancel:
+		if response == 1 {
+			return ResponseYes, nil
+		}
+		if response == 2 {
+			return ResponseNo, nil
+		}
+		if response == 3 {
+			return ResponseCancel, nil
+		}
+	default:
+		return "", fmt.Errorf("forms/iup: unsupported button set %q", buttons)
+	}
+	return "", fmt.Errorf("forms/iup: unexpected BUTTONRESPONSE %d for %s", response, buttons)
+}
+
+func (b *iupBackend) InputBox(title, prompt, initial string, maxLength int) (InputResult, error) {
+	if maxLength <= 0 {
+		maxLength = 256
+	}
+	promptTitle := title
+	if prompt != "" && prompt != title {
+		promptTitle = title + " — " + prompt
+	}
+	text, ret := iup.GetText(promptTitle, initial, maxLength)
+	if ret == -1 {
+		return InputResult{}, fmt.Errorf("forms/iup: input dialog failed")
+	}
+	if ret == 0 {
+		return InputResult{Accepted: false}, nil
+	}
+	return InputResult{Text: text, Accepted: true}, nil
+}

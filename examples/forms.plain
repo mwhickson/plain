@@ -1,0 +1,110 @@
+' PLAIN Forms example — native desktop widgets via iup-go.
+' Run with: plain examples/forms.plain
+
+Var win As Handle
+Var status As Handle
+Var nameBox As Handle
+Var notesBox As Handle
+Var colorDrop As Handle
+Var agreeCheck As Handle
+Var choiceA As Handle
+Var choiceB As Handle
+
+Var clicks As Numeric = 0
+
+Function ShowStatus(msg As String)
+    Forms.Set(status, "Text", msg)
+    Console.PrintLine(msg)
+End Function
+
+Function OnClick(btn As Handle)
+    clicks = clicks + 1
+    ShowStatus("Click #" + String.FromNumeric(clicks) + " — Name: " + Forms.Get(nameBox, "Text"))
+End Function
+
+Function OnTextChanged(box As Handle, text As String)
+    ShowStatus("Text changed: " + text)
+End Function
+
+Function OnOption(opt As Handle, state As String)
+    ShowStatus("Option changed: " + state)
+End Function
+
+Function OnNamePrompt()
+    Const res As Struct = Forms.InputBox("Name", "Enter your name:", Forms.Get(nameBox, "Text"), 80)
+    If res.Accepted Then
+        Forms.Set(nameBox, "Text", res.Text)
+        ShowStatus("Hello, " + res.Text + "!")
+    End If
+End Function
+
+Function OnOpen()
+    Const res As Struct = Forms.OpenFile("Open a PLAIN file", "*.plain;*.txt;*.*")
+    If res.Accepted Then
+        ShowStatus("Selected: " + res.Path)
+    Else
+        ShowStatus("Open canceled")
+    End If
+End Function
+
+Function OnSave()
+    Const res As Struct = Forms.SaveFile("untitled.plain", "Save PLAIN file", "*.plain;*.*")
+    If res.Accepted Then
+        ShowStatus("Save to: " + res.Path)
+    End If
+End Function
+
+Function OnConfirm()
+    Const answer As String = Forms.MessageBox("Confirm", "Continue with the action?", "YesNo", "Question")
+    ShowStatus("MessageBox -> " + answer)
+End Function
+
+Function OnAbout()
+    Forms.Message("About PLAIN Forms", "Native widgets via iup-go.")
+End Function
+
+Function OnExit()
+    Forms.Stop()
+End Function
+
+Function OnWindowClose(w As Handle) As Boolean
+    Const answer As String = Forms.MessageBox("Exit", "Close this window?", "OKCancel", "Question")
+    Return answer == "OK"
+End Function
+
+win = Forms.CreateWindow("PLAIN Forms Demo", 520, 420)
+
+Forms.SetMenu(win, [
+    ["File", [
+        ["Open...", OnOpen],
+        ["Save As...", OnSave],
+        ["-"],
+        ["Exit", OnExit]
+    ]],
+    ["Dialogs", [
+        ["Input Name...", OnNamePrompt],
+        ["Confirm...", OnConfirm],
+        ["-"],
+        ["About", OnAbout]
+    ]]
+])
+
+Forms.AddLabel(win, "PLAIN native controls — edit the fields and click the button.")
+status = Forms.AddLabel(win, "Ready.")
+Forms.AddLabel(win, "Name:")
+nameBox = Forms.AddTextBox(win, "Ada", OnTextChanged)
+Forms.AddLabel(win, "Notes (multi-line):")
+notesBox = Forms.AddMultiLineTextBox(win, "Line 1" + Environment.NewLine + "Line 2")
+Forms.AddLabel(win, "Favorite color:")
+colorDrop = Forms.AddDropdown(win, ["Red", "Green", "Blue"])
+Forms.AddLabel(win, "Options:")
+agreeCheck = Forms.AddCheckBox(win, "I agree")
+choiceA = Forms.AddRadioButton(win, "First", "choice", OnOption)
+choiceB = Forms.AddRadioButton(win, "Second", "choice", OnOption)
+
+Var okButton As Handle = Forms.AddButton(win, "Click Me")
+Forms.On(okButton, "Click", OnClick)
+Forms.On(win, "Close", OnWindowClose)
+
+Forms.Show(win)
+ShowStatus("Window closed. Thanks for trying PLAIN Forms!")

@@ -70,6 +70,7 @@ PLAIN utilizes dynamic runtime value wrappers (`value.Value`) to store scalar pr
 - `ValClosure` — Instantiated lexical closure (`*value.ClosureObject`) wrapping a `FunctionObject` and captured `Free` variables.
 - `ValBuiltin` — Native Go function callback (`func(args []value.Value) (value.Value, error)`).
 - `ValDatabase`, `ValTransaction`, and `ValXMLNode` — Opaque handles for SQLite connections, SQLite transactions, and parsed XML documents or nodes.
+- `ValHandle` — Opaque native window/control handle returned by the `Forms` module; compared by identity, not by numeric value.
 
 ---
 

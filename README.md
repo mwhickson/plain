@@ -43,7 +43,7 @@ Function signatures and behavior are maintained in the
 | Email | Candidate | SMTP messaging |
 | Environment | Active | Process environment and paths |
 | File | Active | Whole-file text and byte I/O |
-| Forms | Reserved | Desktop GUI |
+| Forms | Active | Native desktop GUI |
 | Image | Planned | Raster image operations |
 | Input | Planned | Keyboard and pointer input |
 | JSON | Active | JSON encoding and traversal |

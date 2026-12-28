@@ -234,7 +234,7 @@ ExpressionStmt   = Expression ;
 
 (* Types & Expressions *)
 TypeName         = "String" | "Numeric" | "Boolean" | "List" | "Map" | "Struct" | "Function"
-                 | "Database" | "Transaction" | "XMLNode" | Identifier ;
+                 | "Database" | "Transaction" | "XMLNode" | "Handle" | Identifier ;
 ExpressionList   = Expression { "," Expression } ;
 Expression       = LogicalOr ;
 LogicalOr        = LogicalAnd { "Or" LogicalAnd } ;
