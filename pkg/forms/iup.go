@@ -8,6 +8,13 @@ import (
 	"github.com/gen2brain/iup-go/iup"
 )
 
+// radioKey scopes a named radio group to one parent container, so two forms or
+// two layout boxes can use the same group name independently.
+type radioKey struct {
+	owner Handle
+	group string
+}
+
 // iupBackend implements Backend using native OS controls via iup-go.
 type iupBackend struct {
 	next   Handle
@@ -16,10 +23,10 @@ type iupBackend struct {
 	events map[Handle]map[string]EventFunc
 	// container is the IUP layout box to which child controls are appended.
 	container map[Handle]iup.Ihandle
-	// radios maps a named RadioButton group to its inner Vbox container.
-	radios map[string]iup.Ihandle
+	// radios maps a scoped RadioButton group to its inner Vbox container.
+	radios map[radioKey]iup.Ihandle
 	// radioGroups tracks which group each radio handle belongs to.
-	radioGroups map[Handle]string
+	radioGroups map[Handle]radioKey
 	// parent tracks ownership so destroying a form cleans up its descendants.
 	parent map[Handle]Handle
 	// menuActions stores leaf menu actions by title for harness invocation.
@@ -33,8 +40,8 @@ func NewIUPBackend() Backend {
 		kind:        make(map[Handle]Kind),
 		events:      make(map[Handle]map[string]EventFunc),
 		container:   make(map[Handle]iup.Ihandle),
-		radios:      make(map[string]iup.Ihandle),
-		radioGroups: make(map[Handle]string),
+		radios:      make(map[radioKey]iup.Ihandle),
+		radioGroups: make(map[Handle]radioKey),
 		parent:      make(map[Handle]Handle),
 		menuActions: make(map[string]func()),
 	}
@@ -76,8 +83,8 @@ func (b *iupBackend) Close() {
 	b.ih = make(map[Handle]iup.Ihandle)
 	b.events = make(map[Handle]map[string]EventFunc)
 	b.container = make(map[Handle]iup.Ihandle)
-	b.radios = make(map[string]iup.Ihandle)
-	b.radioGroups = make(map[Handle]string)
+	b.radios = make(map[radioKey]iup.Ihandle)
+	b.radioGroups = make(map[Handle]radioKey)
 	b.parent = make(map[Handle]Handle)
 	b.menuActions = make(map[string]func())
 }
@@ -97,6 +104,7 @@ func (b *iupBackend) CreateForm(title string, menu []MenuItem) (Handle, error) {
 	box := iup.Vbox()
 	iup.SetAttribute(box, "MARGIN", "8x8")
 	iup.SetAttribute(box, "GAP", "4")
+	iup.SetAttribute(box, "EXPAND", "YES")
 	dlg := iup.Dialog(box)
 	iup.SetAttribute(dlg, "TITLE", title)
 	iup.SetAttribute(dlg, "SIZE", "480x320")
@@ -141,6 +149,45 @@ func (b *iupBackend) SetMenu(h Handle, menu []MenuItem) error {
 	}
 	iup.SetAttributeHandle(ih, "MENU", b.buildMenu(menu))
 	return nil
+}
+
+func (b *iupBackend) CreateContainer(parent Handle, spec ContainerSpec) (Handle, error) {
+	if _, err := b.lookup(parent); err != nil {
+		return 0, err
+	}
+	parentBox, ok := b.container[parent]
+	if !ok || parentBox == 0 {
+		return 0, fmt.Errorf("forms/iup: parent %d is not a container", parent)
+	}
+	var box iup.Ihandle
+	switch spec.Kind {
+	case HBox:
+		box = iup.Hbox()
+	case VBox:
+		box = iup.Vbox()
+	case GridBox:
+		box = iup.GridBox()
+	default:
+		return 0, fmt.Errorf("forms/iup: unsupported container kind %q", spec.Kind)
+	}
+	iup.Append(parentBox, box)
+	h := b.alloc(box, spec.Kind, parent, box)
+	if spec.Gap > 0 {
+		_ = b.Set(h, "Gap", strconv.Itoa(spec.Gap))
+	}
+	if spec.Margin != "" {
+		_ = b.Set(h, "Margin", spec.Margin)
+	}
+	if spec.Columns > 0 {
+		_ = b.Set(h, "Columns", strconv.Itoa(spec.Columns))
+	}
+	if spec.Rows > 0 {
+		_ = b.Set(h, "Rows", strconv.Itoa(spec.Rows))
+	}
+	if spec.Expand {
+		_ = b.Set(h, "Expand", "YES")
+	}
+	return h, nil
 }
 
 func (b *iupBackend) CreateControl(parent Handle, spec ControlSpec) (Handle, error) {
@@ -199,12 +246,13 @@ func (b *iupBackend) CreateControl(parent Handle, spec ControlSpec) (Handle, err
 		if groupName == "" {
 			groupName = "default"
 		}
-		childBox, exists := b.radios[groupName]
+		rk := radioKey{owner: parent, group: groupName}
+		childBox, exists := b.radios[rk]
 		if !exists {
 			inner := iup.Vbox()
 			radioBox := iup.Radio(inner)
 			iup.Append(parentBox, radioBox)
-			b.radios[groupName] = inner
+			b.radios[rk] = inner
 			childBox = inner
 		}
 		h = iup.Toggle(spec.Title)
@@ -218,7 +266,7 @@ func (b *iupBackend) CreateControl(parent Handle, spec ControlSpec) (Handle, err
 		}
 		iup.Append(childBox, h)
 		id := b.alloc(h, kind, parent, childBox)
-		b.radioGroups[id] = groupName
+		b.radioGroups[id] = rk
 		return id, nil
 
 	case CheckBox:
@@ -240,7 +288,7 @@ func (b *iupBackend) CreateControl(parent Handle, spec ControlSpec) (Handle, err
 
 // resolveProperty maps backend-neutral property names onto IUP attributes.
 // Uppercase attribute names are accepted as an explicit backend escape hatch.
-func resolveProperty(kind Kind, key string, writing bool) (string, error) {
+func resolveProperty(kind Kind, key string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(key)) {
 	case "text", "caption", "title":
 		switch kind {
@@ -265,11 +313,51 @@ func resolveProperty(kind Kind, key string, writing bool) (string, error) {
 		if kind == Form {
 			return "SIZE", nil
 		}
+	case "gap":
+		if kind == GridBox {
+			return "GAPCOL", nil
+		}
+		if IsContainer(kind) {
+			return "GAP", nil
+		}
+	case "margin":
+		return "MARGIN", nil
+	case "expand":
+		return "EXPAND", nil
+	case "fill":
+		if IsContainer(kind) {
+			return "EXPANDCHILDREN", nil
+		}
+	case "alignment":
+		if IsContainer(kind) {
+			if kind == GridBox {
+				return "ALIGNMENTCOL", nil
+			}
+			return "ALIGNMENT", nil
+		}
+	case "columns", "rows":
+		if kind == GridBox {
+			return "NUMDIV", nil
+		}
 	}
 	if isRawAttribute(key) {
 		return key, nil
 	}
 	return "", fmt.Errorf("forms/iup: unsupported property %q for %s", key, kind)
+}
+
+// attrTarget redirects Form layout attributes to its inner Vbox, since IUP's
+// Dialog itself has no GAP/MARGIN/ALIGNMENT/FILL attributes.
+func (b *iupBackend) attrTarget(h Handle, attr string) iup.Ihandle {
+	if b.kind[h] == Form {
+		switch attr {
+		case "GAP", "MARGIN", "ALIGNMENT", "EXPANDCHILDREN":
+			if box := b.container[h]; box != 0 {
+				return box
+			}
+		}
+	}
+	return b.ih[h]
 }
 
 func isRawAttribute(key string) bool {
@@ -284,27 +372,90 @@ func isRawAttribute(key string) bool {
 	return true
 }
 
+// setCompound handles properties that map to multiple IUP attributes on a
+// GridBox. It returns true when the property has been fully applied.
+func (b *iupBackend) setCompound(h Handle, key, value string) bool {
+	if b.kind[h] != GridBox || isRawAttribute(key) {
+		return false
+	}
+	ih := b.ih[h]
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "gap":
+		iup.SetAttribute(ih, "GAPCOL", value)
+		iup.SetAttribute(ih, "GAPLIN", value)
+		return true
+	case "columns":
+		iup.SetAttribute(ih, "ORIENTATION", "HORIZONTAL")
+		iup.SetAttribute(ih, "NUMDIV", value)
+		return true
+	case "rows":
+		iup.SetAttribute(ih, "ORIENTATION", "VERTICAL")
+		iup.SetAttribute(ih, "NUMDIV", value)
+		return true
+	case "alignment":
+		col, lin := "ALEFT", "ATOP"
+		parts := strings.Split(strings.TrimSpace(value), ":")
+		switch len(parts) {
+		case 1:
+			if parts[0] != "" {
+				if parts[0] == "ATOP" || parts[0] == "ACENTER" || parts[0] == "ABOTTOM" {
+					lin = parts[0]
+				} else {
+					col = parts[0]
+				}
+			}
+		case 2:
+			if strings.TrimSpace(parts[0]) != "" {
+				col = strings.TrimSpace(parts[0])
+			}
+			if strings.TrimSpace(parts[1]) != "" {
+				lin = strings.TrimSpace(parts[1])
+			}
+		}
+		iup.SetAttribute(ih, "ALIGNMENTCOL", col)
+		iup.SetAttribute(ih, "ALIGNMENTLIN", lin)
+		return true
+	}
+	return false
+}
+
 func (b *iupBackend) Set(h Handle, key, value string) error {
-	ih, err := b.lookup(h)
+	if _, err := b.lookup(h); err != nil {
+		return err
+	}
+	attr, err := resolveProperty(b.kind[h], key)
 	if err != nil {
 		return err
 	}
-	attr, err := resolveProperty(b.kind[h], key, true)
-	if err != nil {
-		return err
+	if b.setCompound(h, key, value) {
+		return nil
 	}
-	iup.SetAttribute(ih, attr, value)
+	iup.SetAttribute(b.attrTarget(h, attr), attr, value)
 	return nil
 }
 
 func (b *iupBackend) Get(h Handle, key string) (string, error) {
-	ih, err := b.lookup(h)
+	if _, err := b.lookup(h); err != nil {
+		return "", err
+	}
+	attr, err := resolveProperty(b.kind[h], key)
 	if err != nil {
 		return "", err
 	}
-	attr, err := resolveProperty(b.kind[h], key, false)
-	if err != nil {
-		return "", err
+	ih := b.attrTarget(h, attr)
+	if b.kind[h] == GridBox && !isRawAttribute(key) {
+		switch strings.ToLower(strings.TrimSpace(key)) {
+		case "alignment":
+			return iup.GetAttribute(ih, "ALIGNMENTCOL") + ":" + iup.GetAttribute(ih, "ALIGNMENTLIN"), nil
+		case "columns":
+			if iup.GetAttribute(ih, "ORIENTATION") == "VERTICAL" {
+				return "0", nil
+			}
+		case "rows":
+			if iup.GetAttribute(ih, "ORIENTATION") != "VERTICAL" {
+				return "0", nil
+			}
+		}
 	}
 	return iup.GetAttribute(ih, attr), nil
 }
@@ -448,17 +599,17 @@ func (b *iupBackend) drop(h Handle) {
 	delete(b.container, h)
 	delete(b.kind, h)
 	delete(b.parent, h)
-	if group, ok := b.radioGroups[h]; ok {
+	if rk, ok := b.radioGroups[h]; ok {
 		delete(b.radioGroups, h)
 		stillUsed := false
-		for _, g := range b.radioGroups {
-			if g == group {
+		for _, other := range b.radioGroups {
+			if other == rk {
 				stillUsed = true
 				break
 			}
 		}
 		if !stillUsed {
-			delete(b.radios, group)
+			delete(b.radios, rk)
 		}
 	}
 }

@@ -4,6 +4,7 @@ package forms
 
 import (
 	"fmt"
+	"sort"
 	"sync"
 )
 
@@ -18,6 +19,9 @@ type Kind string
 
 const (
 	Form        Kind = "Form"
+	HBox        Kind = "HBox"
+	VBox        Kind = "VBox"
+	GridBox     Kind = "GridBox"
 	Label       Kind = "Label"
 	Button      Kind = "Button"
 	TextBox     Kind = "TextBox"
@@ -25,6 +29,25 @@ const (
 	RadioButton Kind = "RadioButton"
 	CheckBox    Kind = "CheckBox"
 )
+
+// IsContainer reports whether a kind can hold child controls or containers.
+func IsContainer(kind Kind) bool {
+	switch kind {
+	case Form, HBox, VBox, GridBox:
+		return true
+	}
+	return false
+}
+
+// ContainerSpec describes a layout container.
+type ContainerSpec struct {
+	Kind    Kind   // HBox, VBox, or GridBox
+	Gap     int    // spacing between children, in pixels
+	Margin  string // optional "WxH" margin
+	Columns int    // GridBox column count (0 = let IUP infer)
+	Rows    int    // GridBox row count (0 = let IUP infer)
+	Expand  bool   // expand to fill the parent container
+}
 
 // ControlSpec describes one control; unused fields are ignored per kind.
 type ControlSpec struct {
@@ -111,6 +134,7 @@ type Backend interface {
 	Init() error
 	CreateForm(title string, menu []MenuItem) (Handle, error)
 	SetMenu(h Handle, menu []MenuItem) error
+	CreateContainer(parent Handle, spec ContainerSpec) (Handle, error)
 	CreateControl(parent Handle, spec ControlSpec) (Handle, error)
 	Set(h Handle, key, value string) error
 	Get(h Handle, key string) (string, error)
@@ -175,6 +199,18 @@ func (a *App) LiveCount() int {
 	return len(a.live)
 }
 
+// Handles returns the sorted IDs of all live handles in this app.
+func (a *App) Handles() []Handle {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([]Handle, 0, len(a.live))
+	for h := range a.live {
+		out = append(out, h)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
+}
+
 // Kind returns the kind of a live handle.
 func (a *App) Kind(h Handle) (Kind, error) {
 	if err := a.check(h); err != nil {
@@ -218,6 +254,17 @@ func (a *App) SetMenu(h Handle, menu []MenuItem) error {
 		return err
 	}
 	return a.backend.SetMenu(h, menu)
+}
+
+func (a *App) CreateContainer(parent Handle, spec ContainerSpec) (Handle, error) {
+	if err := a.check(parent); err != nil {
+		return Zero, err
+	}
+	h, err := a.backend.CreateContainer(parent, spec)
+	if err != nil {
+		return Zero, err
+	}
+	return a.register(h, parent), nil
 }
 
 func (a *App) CreateControl(parent Handle, spec ControlSpec) (Handle, error) {

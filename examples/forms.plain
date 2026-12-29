@@ -1,4 +1,4 @@
-' PLAIN Forms example — native desktop widgets via iup-go.
+' PLAIN Forms example — native desktop widgets and layout containers via iup-go.
 ' Run with: plain examples/forms.plain
 
 Var win As Handle
@@ -72,7 +72,8 @@ Function OnWindowClose(w As Handle) As Boolean
     Return answer == "OK"
 End Function
 
-win = Forms.CreateWindow("PLAIN Forms Demo", 520, 420)
+win = Forms.CreateWindow("PLAIN Forms Demo", 480, 360)
+Forms.Set(win, "Margin", "12x12")
 
 Forms.SetMenu(win, [
     ["File", [
@@ -91,19 +92,33 @@ Forms.SetMenu(win, [
 
 Forms.AddLabel(win, "PLAIN native controls — edit the fields and click the button.")
 status = Forms.AddLabel(win, "Ready.")
-Forms.AddLabel(win, "Name:")
-nameBox = Forms.AddTextBox(win, "Ada", OnTextChanged)
-Forms.AddLabel(win, "Notes (multi-line):")
-notesBox = Forms.AddMultiLineTextBox(win, "Line 1" + Environment.NewLine + "Line 2")
-Forms.AddLabel(win, "Favorite color:")
-colorDrop = Forms.AddDropdown(win, ["Red", "Green", "Blue"])
-Forms.AddLabel(win, "Options:")
-agreeCheck = Forms.AddCheckBox(win, "I agree")
-choiceA = Forms.AddRadioButton(win, "First", "choice", OnOption)
-choiceB = Forms.AddRadioButton(win, "Second", "choice", OnOption)
 
-Var okButton As Handle = Forms.AddButton(win, "Click Me")
+' Label/field alignment via a 2-column GridBox.
+Var formGrid As Handle = Forms.AddGridBox(win, 2, 6)
+Forms.Set(formGrid, "Alignment", "ALEFT:ACENTER")
+Forms.AddLabel(formGrid, "Name:")
+nameBox = Forms.AddTextBox(formGrid, "Ada", OnTextChanged)
+Forms.AddLabel(formGrid, "Favorite color:")
+colorDrop = Forms.AddDropdown(formGrid, ["Red", "Green", "Blue"])
+
+Forms.AddLabel(win, "Notes:")
+notesBox = Forms.AddMultiLineTextBox(win, "Line 1" + Environment.NewLine + "Line 2")
+
+' Horizontal option row.
+Var optionsRow As Handle = Forms.AddHBox(win, 12)
+agreeCheck = Forms.AddCheckBox(optionsRow, "I agree")
+choiceA = Forms.AddRadioButton(optionsRow, "First", "choice", OnOption)
+choiceB = Forms.AddRadioButton(optionsRow, "Second", "choice", OnOption)
+
+' Bottom button bar.
+Var buttons As Handle = Forms.AddHBox(win, 8)
+Var okButton As Handle = Forms.AddButton(buttons, "Click Me")
 Forms.On(okButton, "Click", OnClick)
+Var promptButton As Handle = Forms.AddButton(buttons, "Prompt...")
+Forms.On(promptButton, "Click", OnNamePrompt)
+Var quitButton As Handle = Forms.AddButton(buttons, "Quit")
+Forms.On(quitButton, "Click", OnExit)
+
 Forms.On(win, "Close", OnWindowClose)
 
 Forms.Show(win)

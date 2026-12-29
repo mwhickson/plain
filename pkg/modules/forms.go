@@ -172,6 +172,9 @@ func GetFormsModule() value.Value {
 		"AddCheckBox":         formsAddCheckBox,
 		"AddRadioButton":      formsAddRadioButton,
 		"AddDropdown":         formsAddDropdown,
+		"AddHBox":             formsAddHBox,
+		"AddVBox":             formsAddVBox,
+		"AddGridBox":          formsAddGridBox,
 		"SetMenu":             formsSetMenu,
 		"Set":                 formsSet,
 		"Get":                 formsGet,
@@ -481,6 +484,46 @@ func stringList(v value.Value, name string) ([]string, error) {
 	return out, nil
 }
 
+func formsAddHBox(args []value.Value) (value.Value, error) {
+	return addContainer(args, forms.HBox)
+}
+
+func formsAddVBox(args []value.Value) (value.Value, error) {
+	return addContainer(args, forms.VBox)
+}
+
+func formsAddGridBox(args []value.Value) (value.Value, error) {
+	return addContainer(args, forms.GridBox)
+}
+
+// addContainer creates a layout container under a window or another container:
+//
+//	AddHBox(parent [, gap])
+//	AddVBox(parent [, gap])
+//	AddGridBox(parent [, columns [, gap]])
+func addContainer(args []value.Value, kind forms.Kind) (value.Value, error) {
+	_, app, parent, err := controlArgs(args, "Add"+string(kind))
+	if err != nil {
+		return value.NewNone(), err
+	}
+	spec := forms.ContainerSpec{Kind: kind}
+	if kind == forms.GridBox {
+		if len(args) > 1 && args[1].Type == value.ValNumeric {
+			spec.Columns = int(args[1].Num)
+		}
+		if len(args) > 2 && args[2].Type == value.ValNumeric {
+			spec.Gap = int(args[2].Num)
+		}
+	} else if len(args) > 1 && args[1].Type == value.ValNumeric {
+		spec.Gap = int(args[1].Num)
+	}
+	h, err := app.CreateContainer(parent, spec)
+	if err != nil {
+		return value.NewNone(), err
+	}
+	return handleValue(h), nil
+}
+
 func formsSetMenu(args []value.Value) (value.Value, error) {
 	if len(args) < 2 {
 		return value.NewNone(), fmt.Errorf("Forms: SetMenu requires a window and a menu List")
@@ -565,21 +608,23 @@ var booleanProperties = map[string]bool{
 	"checked":  true,
 	"enabled":  true,
 	"readonly": true,
+	"expand":   true,
+	"fill":     true,
 }
 
-var stringProperties = map[string]bool{
-	"text":     true,
-	"title":    true,
-	"caption":  true,
-	"value":    true,
-	"size":     true,
+var numericProperties = map[string]bool{
+	"gap":      true,
+	"columns":  true,
+	"rows":     true,
 	"selected": true,
 }
 
 func normalizeProperty(key string) (string, bool) {
 	name := strings.ToLower(strings.TrimSpace(key))
 	switch name {
-	case "text", "title", "caption", "value", "checked", "enabled", "active", "readonly", "size", "selected":
+	case "text", "title", "caption", "value", "size", "margin", "alignment",
+		"checked", "enabled", "active", "readonly", "expand", "fill",
+		"gap", "columns", "rows", "selected":
 		return name, true
 	}
 	return name, false
@@ -631,10 +676,10 @@ func formsSet(args []value.Value) (value.Value, error) {
 			}
 		}
 	}
+	if numericProperties[prop] && args[2].Type == value.ValNumeric {
+		val = strconv.Itoa(int(args[2].Num))
+	}
 	if prop == "selected" {
-		if args[2].Type == value.ValNumeric {
-			val = strconv.Itoa(int(args[2].Num))
-		}
 		prop = "VALUE"
 	}
 	if err := app.Set(h, prop, val); err != nil {
@@ -685,7 +730,7 @@ func formsGet(args []value.Value) (value.Value, error) {
 	if booleanProperties[prop] {
 		return value.NewBoolean(raw == "YES"), nil
 	}
-	if prop == "selected" {
+	if numericProperties[prop] {
 		n, err := strconv.ParseFloat(raw, 64)
 		if err != nil {
 			n = 0

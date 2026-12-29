@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"runtime"
 	"testing"
 	"time"
 
@@ -10,10 +11,46 @@ import (
 	"plain/pkg/parser"
 )
 
-// TestFormsVMCallbacks compiles and runs a PLAIN program that registers native
+// All IUP/GTK attribute calls must happen on the OS thread that MainLoop marks
+// as the UI thread. Go does not pin a test goroutine to one OS thread, so all
+// display subtests run synchronously on one locked thread.
+func TestFormsVM(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	testFormsVMCallbacks(t)
+	testFormsVMLayout(t)
+}
+
+// newFormsHandles waits for want new live handles beyond before.
+func newFormsHandles(app *forms.App, before map[forms.Handle]bool, want int) []forms.Handle {
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		var out []forms.Handle
+		for _, h := range app.Handles() {
+			if !before[h] {
+				out = append(out, h)
+			}
+		}
+		if len(out) >= want {
+			return out
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return nil
+}
+
+func snapshotHandles(app *forms.App) map[forms.Handle]bool {
+	out := make(map[forms.Handle]bool)
+	for _, h := range app.Handles() {
+		out[h] = true
+	}
+	return out
+}
+
+// testFormsVMCallbacks compiles and runs a PLAIN program that registers native
 // GUI callbacks, then fires those callbacks to prove the host->VM trampoline
 // executes PLAIN functions/closures on the UI thread.
-func TestFormsVMCallbacks(t *testing.T) {
+func testFormsVMCallbacks(t *testing.T) {
 	source := `
 Var w As Handle
 Var lbl As Handle
@@ -66,35 +103,34 @@ Forms.Show(w)
 		t.Skipf("display unavailable: %v", err)
 	}
 
-	// A worker goroutine delivers a UI-thread message via PostMessage once the
-	// PLAIN script has created its form (first handle, ID 1).
-	posted := make(chan struct{})
+	before := snapshotHandles(app)
+	created := make(chan []forms.Handle, 1)
 	go func() {
-		deadline := time.Now().Add(5 * time.Second)
-		for app.LiveCount() < 3 && time.Now().Before(deadline) {
-			time.Sleep(10 * time.Millisecond)
-		}
-		if app.LiveCount() < 3 {
-			close(posted)
+		hs := newFormsHandles(app, before, 3)
+		created <- hs
+		if len(hs) < 3 {
 			return
 		}
 		time.Sleep(50 * time.Millisecond)
-		app.Post(forms.Handle(1), "ui-ping ✓")
-		close(posted)
+		app.Post(hs[0], "ui-ping ✓")
 	}()
 
 	if err := machine.Run(); err != nil {
 		t.Fatalf("VM error: %v", err)
 	}
-	<-posted
+	hs := <-created
+	if len(hs) < 3 {
+		t.Fatal("PLAIN script did not create its form and controls")
+	}
+	form := hs[0]
+	defer app.Destroy(form)
 
-	form := forms.Handle(1)
 	kind, err := app.Kind(form)
 	if err != nil || kind != forms.Form {
-		t.Fatalf("handle 1 kind = %q, %v; want Form", kind, err)
+		t.Fatalf("form kind = %q, %v; want Form", kind, err)
 	}
 	var label, button forms.Handle
-	for h := forms.Handle(2); h <= forms.Handle(app.LiveCount()); h++ {
+	for _, h := range hs[1:] {
 		k, err := app.Kind(h)
 		if err != nil {
 			continue
@@ -133,5 +169,115 @@ Forms.Show(w)
 	if got, _ := app.Get(label, "Text"); got != "about" {
 		t.Fatalf("label after menu action = %q, want %q", got, "about")
 	}
+}
 
+// testFormsVMLayout compiles and runs a PLAIN program that composes HBox and
+// GridBox containers, confirming layout handles and properties work from PLAIN.
+func testFormsVMLayout(t *testing.T) {
+	source := `
+Var win As Handle
+Var row As Handle
+Var grid As Handle
+Var lbl As Handle
+Var btn As Handle
+Var hits As Numeric = 0
+
+Function OnHit(b As Handle)
+    hits = hits + 1
+    Forms.Set(lbl, "Text", "hits: " + String.FromNumeric(hits))
+End Function
+
+Function OnPost(w As Handle, payload As String)
+    Forms.Set(lbl, "Text", payload)
+    Forms.Stop()
+End Function
+
+win = Forms.CreateWindow("Layout E2E", 400, 220)
+Forms.Set(win, "Margin", "10x10")
+row = Forms.AddHBox(win, 8)
+grid = Forms.AddGridBox(win, 2, 4)
+lbl = Forms.AddLabel(row, "ready")
+btn = Forms.AddButton(row, "Hit", OnHit)
+Forms.AddLabel(grid, "Name:")
+Forms.AddTextBox(grid, "Ada")
+Forms.Set(btn, "Expand", True)
+Forms.Set(grid, "Fill", True)
+Forms.On(win, "PostMessage", OnPost)
+Forms.Show(win)
+`
+	l := parser.NewLexer(source)
+	p := parser.NewParser(l)
+	program := p.ParseProgram()
+	if len(p.Errors()) > 0 {
+		t.Fatalf("parse errors: %v", p.ErrorList())
+	}
+	c := compiler.New()
+	if err := c.Compile(program); err != nil {
+		t.Fatalf("compile error: %v", err)
+	}
+	chunk := c.Bytecode()
+	chunk.Source = source
+	machine := NewVM(chunk)
+
+	app := modules.FormsApp()
+	if err := app.Init(); err != nil {
+		t.Skipf("display unavailable: %v", err)
+	}
+	before := snapshotHandles(app)
+
+	// MainLoop must run on the same OS thread that called iup.Open (GTK's main
+	// thread), so run the VM here and deliver the UI message from a worker.
+	stopped := make(chan struct{})
+	go func() {
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			select {
+			case <-stopped:
+				return
+			default:
+			}
+			if hs := newFormsHandles(app, before, 7); len(hs) >= 7 {
+				app.Post(hs[0], "layout ok ✓")
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		app.Stop() // fail fast instead of hanging the test
+	}()
+	if err := machine.Run(); err != nil {
+		close(stopped)
+		t.Fatalf("VM error: %v", err)
+	}
+	close(stopped)
+
+	hs := newFormsHandles(app, before, 7)
+	if len(hs) < 7 {
+		t.Fatal("PLAIN script did not create all layout handles")
+	}
+	form, row, grid, label, button := hs[0], hs[1], hs[2], hs[3], hs[4]
+	defer app.Destroy(form)
+
+	if kind, err := app.Kind(row); err != nil || kind != forms.HBox {
+		t.Fatalf("HBox kind = %q, %v; want HBox", kind, err)
+	}
+	if kind, err := app.Kind(grid); err != nil || kind != forms.GridBox {
+		t.Fatalf("GridBox kind = %q, %v; want GridBox", kind, err)
+	}
+	if got, err := app.Get(form, "MARGIN"); err != nil || got != "10x10" {
+		t.Errorf("Form MARGIN = %q, %v", got, err)
+	}
+	if got, err := app.Get(row, "GAP"); err != nil || got != "8" {
+		t.Errorf("HBox GAP = %q, %v", got, err)
+	}
+	if got, err := app.Get(grid, "COLUMNS"); err != nil || got != "2" {
+		t.Errorf("GridBox COLUMNS = %q, %v", got, err)
+	}
+	if got, err := app.Get(label, "TITLE"); err != nil || got != "layout ok ✓" {
+		t.Errorf("label TITLE = %q, %v", got, err)
+	}
+	if act, err := app.Fire(button, "ACTION", ""); err != nil || act != forms.Continue {
+		t.Fatalf("button ACTION = %v, %v", act, err)
+	}
+	if got, _ := app.Get(label, "TITLE"); got != "hits: 1" {
+		t.Errorf("label after ACTION = %q, want %q", got, "hits: 1")
+	}
 }

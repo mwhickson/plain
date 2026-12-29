@@ -201,10 +201,13 @@ Windows, controls, and menus are opaque `Handle` values (`ValHandle`). Handles a
 | `AddButton(window, label, onClick)` | window handle, caption String, optional callback | Button `Handle`; `onClick` receives the button handle (if it takes an argument). |
 | `AddCheckBox(window, label [, onChange])` | window, caption, optional callback | CheckBox `Handle`; callback receives `(handle, "YES"/"NO")`. |
 | `AddDropdown(window, items [, onChange])` | window, List of Strings, optional callback | Dropdown `Handle`; first item selected by default; callback receives `(handle, valueString)`. |
+| `AddGridBox(parent [, columns [, gap]])` | parent window/container, optional Numeric columns and Numeric gap | GridBox `Handle`; places children in aligned columns/rows (no cell spans). |
+| `AddHBox(parent [, gap])` | parent window/container, optional Numeric gap | HBox `Handle`; places children left to right. |
 | `AddLabel(window, text)` | window, String | Label `Handle` (word-wrapped). |
 | `AddMultiLineTextBox(window [, initialText [, onChange]])` | window, optional String, optional callback | Multi-line TextBox `Handle` with scrollbars; callback receives `(handle, newText)`. |
 | `AddRadioButton(window, label, group [, onChange])` | window, caption, group String, optional callback | RadioButton `Handle`; first button in a group is selected by default; callback receives `(handle, "YES"/"NO")`. |
 | `AddTextBox(window [, initialText [, onChange]])` | window, optional String, optional callback | Single-line TextBox `Handle`; callback receives `(handle, newText)`. |
+| `AddVBox(parent [, gap])` | parent window/container, optional Numeric gap | VBox `Handle`; places children top to bottom. |
 | `Close(handle)` | any `Handle` | Destroys the handle and its descendants; returns `None`. |
 | `CreateWindow(title [, width [, height]])` | title String, optional Numeric dimensions (default `480x320`) | Window `Handle`. |
 | `Get(handle, property)` | `Handle`, property String | Property as String, Boolean, or Numeric (see below). |
@@ -225,10 +228,22 @@ Windows, controls, and menus are opaque `Handle` values (`ValHandle`). Handles a
 **Properties** (case-insensitive; accepted by `Set`/`Get`):
 - `Text`, `Title`, `Caption`: caption of Label, Button, CheckBox, RadioButton, or Window; text of TextBox; 1-based selection index of Dropdown.
 - `Value`: `VALUE` of TextBox, Dropdown, CheckBox, or RadioButton (Boolean-style `"YES"`/`"NO"` for toggles; use `Checked` instead).
-- `Checked`, `Enabled`, `ReadOnly`: Boolean properties (`Set` accepts Boolean, Numeric, or `"Yes"`/`"No"`; `Get` returns Boolean).
+- `Checked`, `Enabled`, `ReadOnly`, `Expand`, `Fill`: Boolean properties (`Set` accepts Boolean, Numeric, or `"Yes"`/`"No"`; `Get` returns Boolean). `Expand` makes a control or container fill the available space in its parent; `Fill` on HBox/VBox/GridBox stretches children along the box's main axis.
 - `Selected`: 1-based Numeric selection index for Dropdown.
-- `Size`: `"WxH"` string for a Window (a minimum/natural size; the native layout may grow it).
+- `Gap`, `Columns`, `Rows`: Numeric layout properties for containers (also accepted on a Window, where they configure its root `Vbox`). `Columns`/`Rows` apply to GridBox.
+- `Margin`, `Alignment`, `Size`: String properties; `Margin` is `"WxH"` padding, `Alignment` aligns children (`ALEFT`/`ACENTER`/`ARIGHT` for VBox, `ATOP`/`ACENTER`/`ABOTTOM` for HBox; GridBox also accepts `"col:lin"` such as `"ALEFT:ACENTER"`), `Size` is `"WxH"` for a Window (a minimum/natural size; the native layout may grow it).
 - Uppercase backend attribute names (e.g. `"MARGIN"`, `"1"`) are accepted as an escape hatch.
+
+**Layout** — windows hold a root `Vbox`; `AddHBox`, `AddVBox`, and `AddGridBox` create nested container `Handle`s that accept the same child controls and containers as a window. Radio groups are scoped to their parent container, so separate forms or boxes can reuse the same group name:
+
+```plain
+Var row As Handle = Forms.AddHBox(win, 8)
+Forms.AddLabel(row, "Name:")
+Var nameBox As Handle = Forms.AddTextBox(row, "Ada")
+Forms.Set(nameBox, "Expand", True)
+```
+
+`GridBox` aligns children by column (`AddGridBox(win, 2, 6)` creates a 2-column form grid) but does not support cell spans or weighted columns.
 
 **Events** for `On` (callback arguments are trimmed to the callback's parameter count, so zero-argument handlers are valid):
 - `"Click"` / `"ACTION"`: `(handle, value)` where `value` is the text/state for toggles, dropdowns, and text boxes.
@@ -245,7 +260,7 @@ Forms.SetMenu(win, [
 ])
 ```
 
-**Limitations:** `Print` opens the native print dialog but does not send `text` to a printer yet; controls are stacked vertically in a single `Vbox` (no row/column layout manager yet); GTK3 runtime libraries are required on Linux; callbacks from an expired REPL session are ignored. See `examples/forms.plain` for a complete program.
+**Limitations:** `Print` opens the native print dialog but does not send `text` to a printer yet; `GridBox` has no cell spans or weighted columns; GTK3 runtime libraries are required on Linux; callbacks from an expired REPL session are ignored; `iup.MainLoop` must run on the same OS thread as `iup.Open` (the CLI does this by default). See `examples/forms.plain` for a complete program.
 
 ### Image — Planned
 
@@ -590,7 +605,7 @@ Unix-millisecond timestamps and delays. Timestamps are Numeric milliseconds sinc
 3. **Network — active**: Request-scoped headers, query, body, timeout, redirect, and TLS options with one consistent response Struct.
 4. **XML — active**: Strict parsing without DTDs or entity resolution, a documented XPath-like query subset, and normalized serialization.
 5. **Debugging, Log, and Locale — active**: Runtime diagnostics, structured application logging, and explicit-locale presentation are available.
-6. **Forms — active**: Native GUI widgets via `iup-go` behind a backend-neutral adapter with a re-entrant VM callback executor. See `examples/forms.plain`.
+6. **Forms — active**: Native GUI widgets and composable HBox/VBox/GridBox layout via `iup-go` behind a backend-neutral adapter with a re-entrant VM callback executor. See `examples/forms.plain`.
 7. **Image, Sound, PDF, Canvas, and Input**: Defer until the process, callback, handle, and rendering/layout models are settled. These can be split into generation-only or lightweight subsets where useful.
 
 Keep Email as a candidate until credential and delivery policy are specified; keep Email and Security-sensitive capabilities behind explicit configuration.
