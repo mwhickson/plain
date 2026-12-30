@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"fmt"
 	"runtime"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ func TestFormsVM(t *testing.T) {
 	defer runtime.UnlockOSThread()
 	testFormsVMCallbacks(t)
 	testFormsVMLayout(t)
+	testFormsVMLifecycle(t)
 }
 
 // newFormsHandles waits for want new live handles beyond before.
@@ -280,4 +282,168 @@ Forms.Show(win)
 	if got, _ := app.Get(label, "TITLE"); got != "hits: 1" {
 		t.Errorf("label after ACTION = %q, want %q", got, "hits: 1")
 	}
+}
+
+// testFormsVMLifecycle runs a PLAIN program that opens a modal window from a
+// UI callback, closes it from a second callback, and continues executing after
+// ShowModal returns. This exercises the re-entrant VM frame across nested loops.
+func testFormsVMLifecycle(t *testing.T) {
+	source := `
+Var mainWin As Handle
+Var status As Handle
+Var modalWin As Handle
+Var allowClose As Boolean = False
+
+Function OnModalPost(w As Handle, payload As String)
+    If payload == "hide" Then
+        Forms.Hide(modalWin)
+    ElseIf payload == "allow" Then
+        allowClose = True
+    ElseIf payload == "stop" Then
+        Forms.Stop()
+    End If
+End Function
+
+Function OnModalClose(w As Handle) As Boolean
+    Return allowClose
+End Function
+
+Function OnMainPost(w As Handle, payload As String)
+    If payload == "open" Then
+        allowClose = False
+        modalWin = Forms.CreateWindow("Modal E2E", 260, 160)
+        Forms.On(modalWin, "PostMessage", OnModalPost)
+        Forms.On(modalWin, "Close", OnModalClose)
+        Forms.AddLabel(modalWin, "Modal via POSTMESSAGE")
+        Forms.ShowModal(modalWin)
+        Forms.Set(status, "Text", "modal done")
+        Forms.Close(modalWin)
+    ElseIf payload == "stop" Then
+        Forms.Stop()
+    End If
+End Function
+
+mainWin = Forms.CreateWindow("Main E2E", 320, 180)
+status = Forms.AddLabel(mainWin, "ready")
+Forms.On(mainWin, "PostMessage", OnMainPost)
+Forms.Show(mainWin)
+`
+	l := parser.NewLexer(source)
+	p := parser.NewParser(l)
+	program := p.ParseProgram()
+	if len(p.Errors()) > 0 {
+		t.Fatalf("parse errors: %v", p.ErrorList())
+	}
+	c := compiler.New()
+	if err := c.Compile(program); err != nil {
+		t.Fatalf("compile error: %v", err)
+	}
+	chunk := c.Bytecode()
+	chunk.Source = source
+	machine := NewVM(chunk)
+
+	app := modules.FormsApp()
+	if err := app.Init(); err != nil {
+		t.Skipf("display unavailable: %v", err)
+	}
+	before := snapshotHandles(app)
+
+	stopped := make(chan struct{})
+	driverDone := make(chan error, 1)
+	go func() {
+		defer close(driverDone)
+		deadline := time.Now().Add(6 * time.Second)
+		newCount := func() int {
+			n := 0
+			for _, h := range app.Handles() {
+				if !before[h] {
+					n++
+				}
+			}
+			return n
+		}
+		waitHandles := func(n int) []forms.Handle {
+			for time.Now().Before(deadline) {
+				if hs := newFormsHandles(app, before, n); len(hs) >= n {
+					return hs
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			return nil
+		}
+		hs := waitHandles(2)
+		if len(hs) < 2 {
+			app.Stop()
+			driverDone <- fmt.Errorf("main window and label were not created")
+			return
+		}
+		mainWin := hs[0]
+		for time.Now().Before(deadline) && app.LoopLevel() == 0 {
+			time.Sleep(10 * time.Millisecond)
+		}
+		app.Post(mainWin, "open")
+
+		hs = waitHandles(3)
+		if len(hs) < 3 {
+			app.Stop()
+			driverDone <- fmt.Errorf("modal window was not created")
+			return
+		}
+		var modal forms.Handle
+		for _, h := range hs[2:] {
+			if k, err := app.Kind(h); err == nil && k == forms.Form {
+				modal = h
+				break
+			}
+		}
+		if modal == forms.Zero {
+			app.Stop()
+			driverDone <- fmt.Errorf("no modal Form handle found")
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+		app.Post(modal, "hide")
+
+		// The PLAIN script continues after ShowModal, sets status, and closes
+		// the modal handle, returning to the original two live handles.
+		for time.Now().Before(deadline) {
+			select {
+			case <-stopped:
+				return
+			default:
+			}
+			if newCount() == 2 {
+				app.Stop()
+				driverDone <- nil
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		app.Stop()
+		driverDone <- fmt.Errorf("script did not continue after ShowModal")
+	}()
+
+	if err := machine.Run(); err != nil {
+		close(stopped)
+		t.Fatalf("VM error: %v", err)
+	}
+	close(stopped)
+	if err := <-driverDone; err != nil {
+		t.Fatal(err)
+	}
+	if got := app.LoopLevel(); got != 0 {
+		t.Errorf("LoopLevel after lifecycle = %d, want 0", got)
+	}
+	hs := newFormsHandles(app, before, 2)
+	if len(hs) < 2 {
+		t.Fatal("main window/label missing after lifecycle")
+	}
+	status := hs[1]
+	if got, err := app.Get(status, "TITLE"); err != nil || got != "modal done" {
+		t.Errorf("status after ShowModal = %q, %v; want %q", got, err, "modal done")
+	}
+	if kind, err := app.Kind(hs[0]); err != nil || kind != forms.Form {
+		t.Errorf("main window after lifecycle = %q, %v; want Form", kind, err)
+	}
+	defer app.Destroy(hs[0])
 }

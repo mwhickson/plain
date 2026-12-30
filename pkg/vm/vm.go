@@ -83,6 +83,8 @@ func (vm *VM) executeTestingAction(action value.Value) (value.Value, error) {
 
 	savedIP := vm.ip
 	savedFrameIndex := vm.frameIndex
+	savedStopRunLoop := vm.stopRunLoop
+	savedStopFrameIndex := vm.stopFrameIndex
 	basePtr := len(vm.stack)
 	for i := 0; i < closure.Fn.LocalVarCount; i++ {
 		vm.Push(value.NewNone())
@@ -99,8 +101,8 @@ func (vm *VM) executeTestingAction(action value.Value) (value.Value, error) {
 	vm.ip = closure.Fn.InstructionStartIndex
 
 	err := vm.runLoop()
-	vm.stopRunLoop = false
-	vm.stopFrameIndex = 0
+	vm.stopRunLoop = savedStopRunLoop
+	vm.stopFrameIndex = savedStopFrameIndex
 	if err != nil {
 		vm.frameIndex = savedFrameIndex
 		vm.ip = savedIP
@@ -167,6 +169,8 @@ func (vm *VM) executeFormsCallback(fn value.Value, args ...value.Value) (value.V
 	savedIP := vm.ip
 	savedLine := vm.line
 	savedFrameIndex := vm.frameIndex
+	savedStopRunLoop := vm.stopRunLoop
+	savedStopFrameIndex := vm.stopFrameIndex
 	vm.frames[savedFrameIndex-1].ip = savedIP
 
 	basePtr := len(vm.stack)
@@ -189,8 +193,8 @@ func (vm *VM) executeFormsCallback(fn value.Value, args ...value.Value) (value.V
 
 	err := vm.runLoop()
 
-	vm.stopRunLoop = false
-	vm.stopFrameIndex = 0
+	vm.stopRunLoop = savedStopRunLoop
+	vm.stopFrameIndex = savedStopFrameIndex
 	vm.frameIndex = savedFrameIndex
 	vm.ip = savedIP
 	vm.line = savedLine

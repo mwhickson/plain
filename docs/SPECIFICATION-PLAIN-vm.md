@@ -147,6 +147,8 @@ type VM struct {
 }
 ```
 
+Native GUI callbacks (the `Forms` module) re-enter the VM on the UI thread via a nested frame. The executor saves and restores `ip`, `line`, `frameIndex`, `stopRunLoop`, and `stopFrameIndex` around each callback, so `Forms.ShowModal` and nested UI loops can call back into PLAIN functions without corrupting the interrupted script frame. Callback runtime errors are recorded on the active `FormsSession`, stop the UI loop, and are surfaced by `Forms.Show` / `Forms.ShowModal` as normal VM errors.
+
 ### 5.1 Pre-Seeded Global Slots
 Upon initialization (`NewVM`), the VM populates reserved global variable slots before script execution begins:
 - **Slots `0..10`:** `System`, `Console`, `List`, `String`, `Struct`, `Math`, `Random`, `File`, `Time`, `Decimal`, and `Environment`, respectively.

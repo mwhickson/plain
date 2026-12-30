@@ -163,6 +163,7 @@ func GetFormsModule() value.Value {
 		"CreateWindow":        formsCreateWindow,
 		"Show":                formsShow,
 		"ShowModal":           formsShowModal,
+		"Hide":                formsHide,
 		"Close":               formsClose,
 		"Stop":                formsStop,
 		"AddButton":           formsAddButton,
@@ -245,15 +246,44 @@ func formsRun(args []value.Value, modal bool) (value.Value, error) {
 	if err != nil {
 		return value.NewNone(), err
 	}
-	if err := app.Show(h); err != nil {
-		return value.NewNone(), err
+
+	if modal {
+		// A real modal popup: blocks until this window is hidden/closed, while
+		// keeping the outer main loop (and other windows) alive.
+		if _, err := app.Popup(h); err != nil {
+			return value.NewNone(), err
+		}
+	} else {
+		if err := app.Show(h); err != nil {
+			return value.NewNone(), err
+		}
+		// Start (or re-enter) the main loop only when not already running.
+		if app.LoopLevel() == 0 {
+			if _, err := app.Run(); err != nil {
+				return value.NewNone(), err
+			}
+		}
 	}
-	if _, err := app.Run(); err != nil {
-		return value.NewNone(), err
-	}
-	_ = modal // IUP's MainLoop runs until the window closes in both modes.
 	if fault := session.takeFault(); fault != nil {
 		return value.NewNone(), fault
+	}
+	return value.NewNone(), nil
+}
+
+func formsHide(args []value.Value) (value.Value, error) {
+	if len(args) < 1 {
+		return value.NewNone(), fmt.Errorf("Forms: Hide requires a window handle")
+	}
+	h, err := handleFromValue(args[0])
+	if err != nil {
+		return value.NewNone(), err
+	}
+	_, app, err := currentFormsSession()
+	if err != nil {
+		return value.NewNone(), err
+	}
+	if err := app.Hide(h); err != nil {
+		return value.NewNone(), err
 	}
 	return value.NewNone(), nil
 }
@@ -269,6 +299,11 @@ func formsClose(args []value.Value) (value.Value, error) {
 	_, app, err := currentFormsSession()
 	if err != nil {
 		return value.NewNone(), err
+	}
+	// Hide a modal dialog before destroying it so an active Popup loop exits
+	// cleanly even when Close is called from one of the dialog's callbacks.
+	if kind, err := app.Kind(h); err == nil && kind == forms.Form {
+		_ = app.Hide(h)
 	}
 	app.Destroy(h)
 	return value.NewNone(), nil

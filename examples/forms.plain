@@ -9,8 +9,11 @@ Var colorDrop As Handle
 Var agreeCheck As Handle
 Var choiceA As Handle
 Var choiceB As Handle
+Var notesWin As Handle
+Var secondaryWin As Handle
 
 Var clicks As Numeric = 0
+Var modalsOpened As Numeric = 0
 
 Function ShowStatus(msg As String)
     Forms.Set(status, "Text", msg)
@@ -63,6 +66,40 @@ Function OnAbout()
     Forms.Message("About PLAIN Forms", "Native widgets via iup-go.")
 End Function
 
+Function OnHideModal(b As Handle)
+    Forms.Hide(notesWin)
+End Function
+
+Function OnModalClose(w As Handle) As Boolean
+    Return True
+End Function
+
+Function OnOpenModal()
+    notesWin = Forms.CreateWindow("Modal Notes", 300, 160)
+    Forms.AddLabel(notesWin, "This window is modal: the main window is disabled until you close it.")
+    Var hideBtn As Handle = Forms.AddButton(notesWin, "Close Modal")
+    Forms.On(hideBtn, "Click", OnHideModal)
+    Forms.On(notesWin, "Close", OnModalClose)
+    Forms.ShowModal(notesWin)
+    modalsOpened = modalsOpened + 1
+    ShowStatus("Modal #" + String.FromNumeric(modalsOpened) + " closed.")
+    Forms.Close(notesWin)
+End Function
+
+Function OnCloseSecondary(b As Handle)
+    ShowStatus("Secondary window closed.")
+    Forms.Close(secondaryWin)
+End Function
+
+Function OnOpenSecondary()
+    secondaryWin = Forms.CreateWindow("Secondary Window", 280, 140)
+    Forms.AddLabel(secondaryWin, "Modeless window: both windows stay responsive.")
+    Var closeBtn As Handle = Forms.AddButton(secondaryWin, "Close Secondary")
+    Forms.On(closeBtn, "Click", OnCloseSecondary)
+    Forms.Show(secondaryWin)
+    ShowStatus("Secondary window opened.")
+End Function
+
 Function OnExit()
     Forms.Stop()
 End Function
@@ -87,6 +124,10 @@ Forms.SetMenu(win, [
         ["Confirm...", OnConfirm],
         ["-"],
         ["About", OnAbout]
+    ]],
+    ["Windows", [
+        ["Modal Notes...", OnOpenModal],
+        ["Secondary Window", OnOpenSecondary]
     ]]
 ])
 
@@ -116,6 +157,10 @@ Var okButton As Handle = Forms.AddButton(buttons, "Click Me")
 Forms.On(okButton, "Click", OnClick)
 Var promptButton As Handle = Forms.AddButton(buttons, "Prompt...")
 Forms.On(promptButton, "Click", OnNamePrompt)
+Var modalButton As Handle = Forms.AddButton(buttons, "Modal...")
+Forms.On(modalButton, "Click", OnOpenModal)
+Var secondaryButton As Handle = Forms.AddButton(buttons, "New Window")
+Forms.On(secondaryButton, "Click", OnOpenSecondary)
 Var quitButton As Handle = Forms.AddButton(buttons, "Quit")
 Forms.On(quitButton, "Click", OnExit)
 

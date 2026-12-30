@@ -194,7 +194,7 @@ Synchronous whole-file text and byte operations. Errors should include the relev
 
 Cross-platform native desktop windows and controls via `github.com/gen2brain/iup-go` (slot 21). Controls are OS-native widgets (Win32, Cocoa, GTK3), not a custom-rendered canvas. Builds with `CGO_ENABLED=0` using `purego` and embedded prebuilt IUP libraries; Linux still requires GTK3 runtime libraries at launch.
 
-Windows, controls, and menus are opaque `Handle` values (`ValHandle`). Handles are copied by value but compared by identity and must be destroyed explicitly with `Close`; destroying a window destroys its child controls. All callbacks run on the UI thread inside the VM via a re-entrant frame, so PLAIN functions and closures work directly as event handlers. `iup.Open()` happens once per process; callbacks registered by an earlier REPL session are ignored after a new VM starts.
+Windows, controls, and menus are opaque `Handle` values (`ValHandle`). Handles are copied by value but compared by identity and must be destroyed explicitly with `Close`; destroying a window destroys its child controls. Multiple windows can be open at once; `Show` starts the UI loop only when it is not already running, and closing one window leaves the others alive. `ShowModal` runs a modal popup loop that disables other windows, keeps the modal above its owner, and returns when the modal is hidden or closed. All callbacks run on the UI thread inside the VM via a re-entrant frame, so PLAIN functions and closures work directly as event handlers. `iup.Open()` happens once per process; callbacks registered by an earlier REPL session are ignored after a new VM starts.
 
 | Function | Parameters | Returns / behavior |
 |---|---|---|
@@ -208,9 +208,10 @@ Windows, controls, and menus are opaque `Handle` values (`ValHandle`). Handles a
 | `AddRadioButton(window, label, group [, onChange])` | window, caption, group String, optional callback | RadioButton `Handle`; first button in a group is selected by default; callback receives `(handle, "YES"/"NO")`. |
 | `AddTextBox(window [, initialText [, onChange]])` | window, optional String, optional callback | Single-line TextBox `Handle`; callback receives `(handle, newText)`. |
 | `AddVBox(parent [, gap])` | parent window/container, optional Numeric gap | VBox `Handle`; places children top to bottom. |
-| `Close(handle)` | any `Handle` | Destroys the handle and its descendants; returns `None`. |
+| `Close(handle)` | any `Handle` | Hides the window first (so an active `ShowModal` exits), then destroys the handle and its descendants; returns `None`. |
 | `CreateWindow(title [, width [, height]])` | title String, optional Numeric dimensions (default `480x320`) | Window `Handle`. |
 | `Get(handle, property)` | `Handle`, property String | Property as String, Boolean, or Numeric (see below). |
+| `Hide(window)` | window `Handle` | Hides the window without destroying it; ends an active `ShowModal`; returns `None`. |
 | `InputBox(title, prompt [, initial [, maxLength]])` | Strings, optional initial String and Numeric length (default 256) | Struct `{Accepted: Boolean, Text: String}`. |
 | `Message(title, text)` | Strings | Shows a native OK message box; returns `None`. |
 | `MessageBox(title, text [, buttons [, icon]])` | Strings; buttons `OK`/`OKCancel`/`YesNo`/`YesNoCancel`, icon `Message`/`Error`/`Warning`/`Question`/`Info` | String response: `"OK"`, `"Cancel"`, `"Yes"`, or `"No"`. |
@@ -221,8 +222,8 @@ Windows, controls, and menus are opaque `Handle` values (`ValHandle`). Handles a
 | `Set(handle, property, value)` | `Handle`, property String, String/Numeric/Boolean | Updates a property; returns `None`. |
 | `SetItems(handle, items)` | Dropdown `Handle`, List of Strings | Replaces dropdown items and selects the first. |
 | `SetMenu(window, menu)` | window `Handle`, nested List | Attaches a native menubar (see menu format below). |
-| `Show(window)` | window `Handle` | Displays the window and runs the UI loop until the window closes or `Stop` is called. |
-| `ShowModal(window)` | window `Handle` | See `Show(window)`. |
+| `Show(window)` | window `Handle` | Displays the window and starts the UI loop if it is not already running; returns when the loop exits (`Stop` or no visible windows remain). While the loop is active, showing another window returns immediately. |
+| `ShowModal(window)` | window `Handle` | Displays the window modally and blocks until it is hidden (`Hide`), closed (`Close` or its `"Close"` event), or `Stop` is called. Other visible windows are disabled until it returns; nested modal calls are supported. |
 | `Stop()` | none | Exits the UI loop cleanly; returns `None`. |
 
 **Properties** (case-insensitive; accepted by `Set`/`Get`):
@@ -245,10 +246,34 @@ Forms.Set(nameBox, "Expand", True)
 
 `GridBox` aligns children by column (`AddGridBox(win, 2, 6)` creates a 2-column form grid) but does not support cell spans or weighted columns.
 
+**Window lifecycle** — call `Show` on the main window once; additional modeless windows can be created and shown from callbacks while the loop is running. Call `ShowModal` to open a blocking child window; hide it with `Hide` (or close it with `Close`) from a callback, and call `Close` on its handle after `ShowModal` returns to free it. A `"Close"` handler returning `False` vetoes the close:
+
+```plain
+Var modalDialog As Handle
+
+Function OnModalClose(w As Handle) As Boolean
+    Return False   ' veto the window's X button until the user is done
+End Function
+
+Function OnHideModal(b As Handle)
+    Forms.Hide(modalDialog)
+End Function
+
+Function OnOpenModal()
+    modalDialog = Forms.CreateWindow("Settings", 300, 160)
+    Var okBtn As Handle = Forms.AddButton(modalDialog, "Done", OnHideModal)
+    Forms.On(modalDialog, "Close", OnModalClose)
+    Forms.ShowModal(modalDialog)
+    Forms.Close(modalDialog)
+End Function
+```
+
+`Forms.Stop()` exits the UI loop from any callback or goroutine. See `examples/forms.plain` for modal and modeless windows together.
+
 **Events** for `On` (callback arguments are trimmed to the callback's parameter count, so zero-argument handlers are valid):
 - `"Click"` / `"ACTION"`: `(handle, value)` where `value` is the text/state for toggles, dropdowns, and text boxes.
 - `"Change"` / `"VALUECHANGED"`: `(handle, value)`.
-- `"Close"` / `"CLOSE"`: `(window)`; returning `False` vetoes the close.
+- `"Close"` / `"CLOSE"`: `(window)`; returning `False` (or raising an error) vetoes the close. Otherwise a modeless window is hidden while other windows stay alive, and a modal `ShowModal` returns.
 - `"PostMessage"` / `"POSTMESSAGE"`: `(handle, payload)`; delivers a message sent to the UI thread from another goroutine.
 
 **Menu format** — nested Lists, where each entry is `[title, childrenOrAction]` (or `["-"]` for a separator). A List in the second position creates a submenu; a Function/Closure creates a clickable item:
@@ -260,7 +285,7 @@ Forms.SetMenu(win, [
 ])
 ```
 
-**Limitations:** `Print` opens the native print dialog but does not send `text` to a printer yet; `GridBox` has no cell spans or weighted columns; GTK3 runtime libraries are required on Linux; callbacks from an expired REPL session are ignored; `iup.MainLoop` must run on the same OS thread as `iup.Open` (the CLI does this by default). See `examples/forms.plain` for a complete program.
+**Limitations:** `Print` opens the native print dialog but does not send `text` to a printer yet; `GridBox` has no cell spans or weighted columns; GTK3 runtime libraries are required on Linux; callbacks from an expired REPL session are ignored; all widget attribute calls and `ShowModal` must run on the UI thread (the CLI does this by default; use `"PostMessage"` to deliver work from other goroutines). See `examples/forms.plain` for a complete program.
 
 ### Image — Planned
 
@@ -605,7 +630,7 @@ Unix-millisecond timestamps and delays. Timestamps are Numeric milliseconds sinc
 3. **Network — active**: Request-scoped headers, query, body, timeout, redirect, and TLS options with one consistent response Struct.
 4. **XML — active**: Strict parsing without DTDs or entity resolution, a documented XPath-like query subset, and normalized serialization.
 5. **Debugging, Log, and Locale — active**: Runtime diagnostics, structured application logging, and explicit-locale presentation are available.
-6. **Forms — active**: Native GUI widgets and composable HBox/VBox/GridBox layout via `iup-go` behind a backend-neutral adapter with a re-entrant VM callback executor. See `examples/forms.plain`.
+6. **Forms — active**: Native GUI widgets, composable HBox/VBox/GridBox layout, and modal/multi-window lifecycle via `iup-go` behind a backend-neutral adapter with a re-entrant VM callback executor. See `examples/forms.plain`.
 7. **Image, Sound, PDF, Canvas, and Input**: Defer until the process, callback, handle, and rendering/layout models are settled. These can be split into generation-only or lightweight subsets where useful.
 
 Keep Email as a candidate until credential and delivery policy are specified; keep Email and Security-sensitive capabilities behind explicit configuration.

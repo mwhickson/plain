@@ -29,7 +29,7 @@ PLAIN features a small, opinionated set of primitive and composite types:
 | `Map` | Immutable key-value collection with insertion order | Ordered map |
 | `Struct` | Heterogeneous key-value record and data container | Map / Named record |
 | `Function` | First-class executable blocks, closures, and native builtins | Function / Closure pointer |
-| `Database`, `Transaction`, `XMLNode` | Opaque handles returned by the Database and XML modules | Native resource/document handles |
+| `Database`, `Transaction`, `XMLNode`, `Handle` | Opaque handles returned by the Database, XML, and Forms modules | Native resource/window/control handles |
 
 ### 2.1 Mutability and Declarations
 Variables are explicitly bound using `Var` (mutable) or `Const` (immutable). Assigning

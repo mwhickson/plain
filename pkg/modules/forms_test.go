@@ -1,6 +1,8 @@
 package modules
 
 import (
+	"errors"
+	"fmt"
 	"runtime"
 	"testing"
 	"time"
@@ -19,6 +21,8 @@ func TestForms(t *testing.T) {
 	testFormsLayoutContainers(t)
 	testFormsGridLayoutMapping(t)
 	testFormsShowStopsFromGoroutine(t)
+	testFormsModalLifecycle(t)
+	testFormsNestedModalLifecycle(t)
 }
 
 // formsTestSession installs a callback executor that records invocations.
@@ -360,22 +364,297 @@ func testFormsShowStopsFromGoroutine(t *testing.T) {
 	formsTestSession(t)
 	win := callForms(t, "CreateWindow", value.NewString("Show Test"))
 	defer callForms(t, "Close", win)
+	_, app, _ := currentFormsSession()
 
-	done := make(chan error, 1)
+	// MainLoop must run on the locked UI thread; Stop is safe from a worker.
 	go func() {
 		time.Sleep(100 * time.Millisecond)
 		_, _ = formsStop(nil)
 	}()
+	if _, err := formsShow([]value.Value{win}); err != nil {
+		t.Fatalf("Show returned error: %v", err)
+	}
+	if got := app.LoopLevel(); got != 0 {
+		t.Errorf("LoopLevel after Stop = %d, want 0", got)
+	}
+}
+
+// testFormsModalLifecycle verifies that ShowModal runs a popup loop on the
+// calling (UI) thread, returns when the modal is hidden, and leaves the outer
+// main loop and other windows alive. PostMessage delivers the dismissal from a
+// worker goroutine onto the UI thread.
+func testFormsModalLifecycle(t *testing.T) {
+	formsTestSession(t)
+	_, app, err := currentFormsSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainWin := callForms(t, "CreateWindow", value.NewString("Main Lifecycle"))
+	defer callForms(t, "Close", mainWin)
+	mh, _ := handleFromValue(mainWin)
+	if err := app.Show(mh); err != nil {
+		t.Fatalf("Show(main): %v", err)
+	}
+
+	modalWin := callForms(t, "CreateWindow", value.NewString("Modal Lifecycle"))
+	defer callForms(t, "Close", modalWin)
+	dh, _ := handleFromValue(modalWin)
+
+	var payload string
+	if err := app.On(dh, "POSTMESSAGE", func(e forms.Event) forms.Action {
+		payload = e.Value
+		_ = app.Hide(dh)
+		return forms.Continue
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	go func() {
-		_, err := formsShow([]value.Value{win})
-		done <- err
+		time.Sleep(100 * time.Millisecond)
+		app.Post(dh, "hide-modal")
 	}()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("Show returned error: %v", err)
+
+	if _, err := formsShowModal([]value.Value{modalWin}); err != nil {
+		t.Fatalf("ShowModal returned error: %v", err)
+	}
+	if payload != "hide-modal" {
+		t.Errorf("modal POSTMESSAGE payload = %q, want %q", payload, "hide-modal")
+	}
+	if got := app.LoopLevel(); got != 0 {
+		t.Errorf("LoopLevel after modal = %d, want 0", got)
+	}
+	if _, err := app.Kind(mh); err != nil {
+		t.Errorf("main window should remain live after modal: %v", err)
+	}
+	if _, err := app.Kind(dh); err != nil {
+		t.Errorf("modal window should remain live after Hide: %v", err)
+	}
+	if vis, err := app.Get(dh, "VISIBLE"); err != nil || vis != "NO" {
+		t.Errorf("modal VISIBLE after Hide = %q, %v; want NO", vis, err)
+	}
+	_ = app.Hide(mh)
+}
+
+// testFormsNestedModalLifecycle checks that a modal opened from inside another
+// modal's UI callback pumps its own event loop and returns cleanly.
+func testFormsNestedModalLifecycle(t *testing.T) {
+	formsTestSession(t)
+	_, app, err := currentFormsSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainWin := callForms(t, "CreateWindow", value.NewString("Main Nested"))
+	defer callForms(t, "Close", mainWin)
+	mh, _ := handleFromValue(mainWin)
+	if err := app.Show(mh); err != nil {
+		t.Fatalf("Show(main): %v", err)
+	}
+
+	outerWin := callForms(t, "CreateWindow", value.NewString("Outer Modal"))
+	defer callForms(t, "Close", outerWin)
+	oh, _ := handleFromValue(outerWin)
+
+	innerReady := make(chan forms.Handle, 1)
+	var innerHandle forms.Handle
+	if err := app.On(oh, "POSTMESSAGE", func(e forms.Event) forms.Action {
+		inner := callForms(t, "CreateWindow", value.NewString("Inner Modal"))
+		ih, _ := handleFromValue(inner)
+		innerHandle = ih
+		if err := app.On(ih, "POSTMESSAGE", func(forms.Event) forms.Action {
+			_ = app.Hide(ih)
+			return forms.Continue
+		}); err != nil {
+			t.Error(err)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("Show did not return after Stop")
+		innerReady <- ih
+		if _, err := formsShowModal([]value.Value{inner}); err != nil {
+			t.Error(err)
+		}
+		_ = app.Hide(oh)
+		return forms.Continue
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		app.Post(oh, "open-inner")
+		ih := <-innerReady
+		time.Sleep(100 * time.Millisecond)
+		app.Post(ih, "hide-inner")
+	}()
+
+	if _, err := formsShowModal([]value.Value{outerWin}); err != nil {
+		t.Fatalf("outer ShowModal returned error: %v", err)
+	}
+	if innerHandle == forms.Zero {
+		t.Fatal("nested modal was never created")
+	}
+	defer app.Destroy(innerHandle)
+	if vis, err := app.Get(innerHandle, "VISIBLE"); err != nil || vis != "NO" {
+		t.Errorf("inner modal VISIBLE = %q, %v; want NO", vis, err)
+	}
+	if vis, err := app.Get(oh, "VISIBLE"); err != nil || vis != "NO" {
+		t.Errorf("outer modal VISIBLE = %q, %v; want NO", vis, err)
+	}
+	if _, err := app.Kind(mh); err != nil {
+		t.Errorf("main window should remain live after nested modals: %v", err)
+	}
+	_ = app.Hide(mh)
+}
+
+// fakeFormsBackend implements the subset of forms.Backend exercised by the
+// lifecycle builtins, allowing deterministic tests without a display.
+type fakeFormsBackend struct {
+	forms.Backend
+	next     forms.Handle
+	kinds    map[forms.Handle]forms.Kind
+	events   map[forms.Handle]map[string]forms.EventFunc
+	loop     int
+	shows    int
+	popups   int
+	runs     int
+	hides    int
+	destroys int
+	stops    int
+	onPopup  func()
+}
+
+func newFakeFormsBackend() *fakeFormsBackend {
+	return &fakeFormsBackend{
+		kinds:  make(map[forms.Handle]forms.Kind),
+		events: make(map[forms.Handle]map[string]forms.EventFunc),
+	}
+}
+
+func (f *fakeFormsBackend) Init() error { return nil }
+func (f *fakeFormsBackend) CreateForm(title string, menu []forms.MenuItem) (forms.Handle, error) {
+	f.next++
+	f.kinds[f.next] = forms.Form
+	return f.next, nil
+}
+func (f *fakeFormsBackend) SetSize(forms.Handle, int, int) error { return nil }
+func (f *fakeFormsBackend) Show(forms.Handle) error              { f.shows++; return nil }
+func (f *fakeFormsBackend) Popup(forms.Handle) (int, error) {
+	f.popups++
+	if f.onPopup != nil {
+		f.onPopup()
+	}
+	return 0, nil
+}
+func (f *fakeFormsBackend) Hide(forms.Handle) error { f.hides++; return nil }
+func (f *fakeFormsBackend) Run() (int, error)       { f.runs++; return 0, nil }
+func (f *fakeFormsBackend) LoopLevel() int          { return f.loop }
+func (f *fakeFormsBackend) Stop()                   { f.stops++; f.loop = 0 }
+func (f *fakeFormsBackend) Destroy(h forms.Handle) {
+	f.destroys++
+	delete(f.kinds, h)
+}
+func (f *fakeFormsBackend) Kind(h forms.Handle) (forms.Kind, error) {
+	k, ok := f.kinds[h]
+	if !ok {
+		return "", fmt.Errorf("forms: invalid handle %d", h)
+	}
+	return k, nil
+}
+func (f *fakeFormsBackend) On(h forms.Handle, event string, fn forms.EventFunc) error {
+	if f.events[h] == nil {
+		f.events[h] = make(map[string]forms.EventFunc)
+	}
+	f.events[h][event] = fn
+	return nil
+}
+func (f *fakeFormsBackend) Handler(h forms.Handle, event string) (forms.EventFunc, error) {
+	return f.events[h][event], nil
+}
+
+// TestFormsLifecycleContract verifies the window lifecycle builtins against a
+// fake backend: Show enters the loop only once, ShowModal uses Popup instead of
+// Run, Hide/Close destroy cleanly, and callback faults surface to the VM.
+func TestFormsLifecycleContract(t *testing.T) {
+	var closeResult value.Value = value.NewBoolean(true)
+	var closeErr error
+	BeginFormsSession(func(fn value.Value, args ...value.Value) (value.Value, error) {
+		return closeResult, closeErr
+	})
+	fake := newFakeFormsBackend()
+	formsMu.Lock()
+	prev := formsApp
+	formsApp = forms.New(fake)
+	formsMu.Unlock()
+	defer func() {
+		formsMu.Lock()
+		formsApp = prev
+		formsMu.Unlock()
+	}()
+
+	win := callForms(t, "CreateWindow", value.NewString("Fake"))
+	h, _ := handleFromValue(win)
+	if fake.shows != 0 || fake.runs != 0 || fake.popups != 0 {
+		t.Fatalf("CreateWindow started UI: shows=%d runs=%d popups=%d", fake.shows, fake.runs, fake.popups)
+	}
+
+	callForms(t, "Show", win)
+	if fake.shows != 1 || fake.runs != 1 {
+		t.Fatalf("first Show: shows=%d runs=%d; want 1, 1", fake.shows, fake.runs)
+	}
+	// Re-entrant Show while the loop is active must not start a second loop.
+	fake.loop = 1
+	callForms(t, "Show", win)
+	if fake.shows != 2 || fake.runs != 1 {
+		t.Fatalf("re-entrant Show: shows=%d runs=%d; want 2, 1", fake.shows, fake.runs)
+	}
+
+	callForms(t, "ShowModal", win)
+	if fake.popups != 1 || fake.runs != 1 {
+		t.Fatalf("ShowModal: popups=%d runs=%d; want 1, 1", fake.popups, fake.runs)
+	}
+
+	// A fault recorded by a UI callback surfaces from ShowModal.
+	session, _, _ := currentFormsSession()
+	session.recordFault(errors.New("callback failed"))
+	if _, err := formsShowModal([]value.Value{win}); err == nil || err.Error() != "callback failed" {
+		t.Errorf("ShowModal fault = %v, want callback failed", err)
+	}
+
+	callForms(t, "Hide", win)
+	if fake.hides != 1 {
+		t.Errorf("Hide calls = %d, want 1", fake.hides)
+	}
+
+	cb := value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(func([]value.Value) (value.Value, error) {
+		return value.NewNone(), nil
+	})}
+	callForms(t, "On", win, value.NewString("Close"), cb)
+	_, app, _ := currentFormsSession()
+	closeResult = value.NewBoolean(false)
+	if act, err := app.Fire(h, "CLOSE", ""); err != nil || act != forms.Veto {
+		t.Errorf("Close returning False = %v, %v; want Veto", act, err)
+	}
+	closeResult = value.NewBoolean(true)
+	if act, err := app.Fire(h, "CLOSE", ""); err != nil || act != forms.Continue {
+		t.Errorf("Close returning True = %v, %v; want Continue", act, err)
+	}
+	closeErr = errors.New("bad callback")
+	if act, err := app.Fire(h, "CLOSE", ""); err != nil || act != forms.Veto {
+		t.Errorf("Close returning error = %v, %v; want Veto", act, err)
+	}
+	if fake.stops != 1 {
+		t.Errorf("callback fault should stop the UI loop: stops=%d, want 1", fake.stops)
+	}
+	closeErr = nil
+	fake.stops = 0
+
+	callForms(t, "Close", win)
+	if fake.hides != 2 || fake.destroys != 1 {
+		t.Errorf("Close: hides=%d destroys=%d; want 2, 1", fake.hides, fake.destroys)
+	}
+	if _, err := app.Kind(h); err == nil {
+		t.Error("closed window is still live")
+	}
+
+	callForms(t, "Stop")
+	if fake.stops != 1 || fake.loop != 0 {
+		t.Errorf("Stop: stops=%d loop=%d; want 1, 0", fake.stops, fake.loop)
 	}
 }

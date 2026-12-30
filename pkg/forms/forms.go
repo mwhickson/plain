@@ -166,6 +166,12 @@ type Backend interface {
 	Handler(h Handle, event string) (EventFunc, error)
 	// FireMenu invokes a menu item's action by title (harness hook).
 	FireMenu(title string) bool
+	// Popup shows a Form modally and blocks until it is hidden/closed.
+	Popup(h Handle) (int, error)
+	// Hide hides a window without destroying it.
+	Hide(h Handle) error
+	// LoopLevel reports the current IUP main-loop nesting level.
+	LoopLevel() int
 }
 
 // App owns a backend and the handle table for one UI session.
@@ -320,7 +326,22 @@ func (a *App) Show(h Handle) error {
 	return a.backend.Show(h)
 }
 
+func (a *App) Popup(h Handle) (int, error) {
+	if err := a.check(h); err != nil {
+		return 0, err
+	}
+	return a.backend.Popup(h)
+}
+
+func (a *App) Hide(h Handle) error {
+	if err := a.check(h); err != nil {
+		return err
+	}
+	return a.backend.Hide(h)
+}
+
 func (a *App) Run() (int, error) { return a.backend.Run() }
+func (a *App) LoopLevel() int    { return a.backend.LoopLevel() }
 func (a *App) Step()             { a.backend.Step() }
 func (a *App) Stop()             { a.backend.Stop() }
 
