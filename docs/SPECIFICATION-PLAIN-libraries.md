@@ -233,7 +233,7 @@ Windows, controls, and menus are opaque `Handle` values (`ValHandle`). Handles a
 - `Selected`: 1-based Numeric selection index for Dropdown.
 - `Gap`, `Columns`, `Rows`: Numeric layout properties for containers (also accepted on a Window, where they configure its root `Vbox`). `Columns`/`Rows` apply to GridBox.
 - `Margin`, `Alignment`, `Size`: String properties; `Margin` is `"WxH"` padding, `Alignment` aligns children (`ALEFT`/`ACENTER`/`ARIGHT` for VBox, `ATOP`/`ACENTER`/`ABOTTOM` for HBox; GridBox also accepts `"col:lin"` such as `"ALEFT:ACENTER"`), `Size` is `"WxH"` for a Window (a minimum/natural size; the native layout may grow it).
-- Uppercase backend attribute names (e.g. `"MARGIN"`, `"1"`) are accepted as an escape hatch.
+- Uppercase backend attribute names (e.g. `"MARGIN"`, `"SIZE"` on a TextBox, `"1"`) are accepted as an escape hatch and take precedence over normalized property names.
 
 **Layout** — windows hold a root `Vbox`; `AddHBox`, `AddVBox`, and `AddGridBox` create nested container `Handle`s that accept the same child controls and containers as a window. Radio groups are scoped to their parent container, so separate forms or boxes can reuse the same group name:
 
@@ -268,7 +268,7 @@ Function OnOpenModal()
 End Function
 ```
 
-`Forms.Stop()` exits the UI loop from any callback or goroutine. See `examples/forms.plain` for modal and modeless windows together.
+`Forms.Stop()` exits the UI loop from any callback or goroutine. Allowing the last visible window's `"Close"` event also ends the loop. See `examples/forms.plain` for modal and modeless windows together, and `examples/notes.plain` for a complete notebook app with menus, native file/message dialogs, modal prompts, live modeless statistics, and JSON persistence.
 
 **Events** for `On` (callback arguments are trimmed to the callback's parameter count, so zero-argument handlers are valid):
 - `"Click"` / `"ACTION"`: `(handle, value)` where `value` is the text/state for toggles, dropdowns, and text boxes.
@@ -285,7 +285,7 @@ Forms.SetMenu(win, [
 ])
 ```
 
-**Limitations:** `Print` opens the native print dialog but does not send `text` to a printer yet; `GridBox` has no cell spans or weighted columns; GTK3 runtime libraries are required on Linux; callbacks from an expired REPL session are ignored; all widget attribute calls and `ShowModal` must run on the UI thread (the CLI does this by default; use `"PostMessage"` to deliver work from other goroutines). See `examples/forms.plain` for a complete program.
+**Limitations:** `Print` opens the native print dialog but does not send `text` to a printer yet; `GridBox` has no cell spans or weighted columns; GTK3 runtime libraries are required on Linux; callbacks from an expired REPL session are ignored; all widget attribute calls and `ShowModal` must run on the UI thread (the CLI does this by default; use `"PostMessage"` to deliver work from other goroutines). See `examples/forms.plain` and `examples/notes.plain` for complete programs.
 
 ### Image — Planned
 
@@ -630,7 +630,7 @@ Unix-millisecond timestamps and delays. Timestamps are Numeric milliseconds sinc
 3. **Network — active**: Request-scoped headers, query, body, timeout, redirect, and TLS options with one consistent response Struct.
 4. **XML — active**: Strict parsing without DTDs or entity resolution, a documented XPath-like query subset, and normalized serialization.
 5. **Debugging, Log, and Locale — active**: Runtime diagnostics, structured application logging, and explicit-locale presentation are available.
-6. **Forms — active**: Native GUI widgets, composable HBox/VBox/GridBox layout, and modal/multi-window lifecycle via `iup-go` behind a backend-neutral adapter with a re-entrant VM callback executor. See `examples/forms.plain`.
+6. **Forms — active**: Native GUI widgets, composable HBox/VBox/GridBox layout, and modal/multi-window lifecycle via `iup-go` behind a backend-neutral adapter with a re-entrant VM callback executor. See `examples/forms.plain` and `examples/notes.plain`.
 7. **Image, Sound, PDF, Canvas, and Input**: Defer until the process, callback, handle, and rendering/layout models are settled. These can be split into generation-only or lightweight subsets where useful.
 
 Keep Email as a candidate until credential and delivery policy are specified; keep Email and Security-sensitive capabilities behind explicit configuration.

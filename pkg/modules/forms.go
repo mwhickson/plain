@@ -673,13 +673,19 @@ func formsSet(args []value.Value) (value.Value, error) {
 	if err != nil {
 		return value.NewNone(), err
 	}
-	prop, ok := normalizeProperty(args[1].String())
-	if !ok {
-		// Uppercase raw attribute names are accepted as a backend escape hatch.
-		if !isUpperAttribute(args[1].String()) {
-			return value.NewNone(), fmt.Errorf("Forms: unknown property %q", args[1].String())
+	// Uppercase raw attribute names are accepted as a backend escape hatch.
+	// Check them before normalization so e.g. "SIZE" on a TextBox is not
+	// folded into the normalized "size" property (which only applies to Forms).
+	raw := args[1].String()
+	var prop string
+	if isUpperAttribute(raw) {
+		prop = raw
+	} else {
+		var ok bool
+		prop, ok = normalizeProperty(raw)
+		if !ok {
+			return value.NewNone(), fmt.Errorf("Forms: unknown property %q", raw)
 		}
-		prop = args[1].String()
 	}
 	_, app, err := currentFormsSession()
 	if err != nil {
@@ -743,12 +749,16 @@ func formsGet(args []value.Value) (value.Value, error) {
 	if err != nil {
 		return value.NewNone(), err
 	}
-	prop, ok := normalizeProperty(args[1].String())
-	if !ok {
-		if !isUpperAttribute(args[1].String()) {
-			return value.NewNone(), fmt.Errorf("Forms: unknown property %q", args[1].String())
+	key := args[1].String()
+	var prop string
+	if isUpperAttribute(key) {
+		prop = key
+	} else {
+		var ok bool
+		prop, ok = normalizeProperty(key)
+		if !ok {
+			return value.NewNone(), fmt.Errorf("Forms: unknown property %q", key)
 		}
-		prop = args[1].String()
 	}
 	_, app, err := currentFormsSession()
 	if err != nil {

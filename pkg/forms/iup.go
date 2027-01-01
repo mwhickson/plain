@@ -101,6 +101,16 @@ func (b *iupBackend) Close() {
 	b.menuActions = make(map[string]func())
 }
 
+// toggleStateValue maps the IUP Toggle ACTION state argument to the YES/NO
+// string exposed by Forms callbacks. VALUE is still the previous state during
+// the callback, so the argument is the only reliable source of the new state.
+func toggleStateValue(state int) string {
+	if state == 1 {
+		return "YES"
+	}
+	return "NO"
+}
+
 func mapAction(a Action) int {
 	switch a {
 	case Veto:
@@ -126,6 +136,17 @@ func (b *iupBackend) CreateForm(title string, menu []MenuItem) (Handle, error) {
 	name := fmt.Sprintf("plain-forms-dialog-%d", h)
 	iup.SetHandle(name, dlg)
 	b.names[h] = name
+	// Every Form gets a CLOSE_CB so native X-close, Forms.On("Close"), and the
+	// harness Fire hook share the same close lifecycle (including last-window
+	// loop exit). Forms.On("Close") can replace events[h]["CLOSE"] later.
+	b.events[h]["CLOSE"] = func(Event) Action {
+		b.stopIfLastVisibleForm(h)
+		return Continue
+	}
+	iup.SetCallback(dlg, "CLOSE_CB", iup.CloseFunc(func(_ iup.Ihandle) int {
+		return mapAction(b.handleCloseEvent(h, false))
+	}))
+	b.installPostMessage(dlg, h)
 	return h, nil
 }
 
@@ -529,9 +550,7 @@ func (b *iupBackend) On(h Handle, event string, fn EventFunc) error {
 
 	switch event {
 	case "POSTMESSAGE":
-		iup.SetCallback(ih, "POSTMESSAGE_CB", iup.PostMessageFunc(func(_ iup.Ihandle, name string, _ int, _ any) int {
-			return mapAction(dispatch("POSTMESSAGE", name))
-		}))
+		b.installPostMessage(ih, h)
 
 	case "VALUECHANGED":
 		iup.SetCallback(ih, "VALUECHANGED_CB", iup.ValueChangedFunc(func(_ iup.Ihandle) int {
@@ -553,8 +572,10 @@ func (b *iupBackend) On(h Handle, event string, fn EventFunc) error {
 				return mapAction(dispatch("ACTION", text))
 			}))
 		case CheckBox, RadioButton:
-			iup.SetCallback(ih, "ACTION", iup.ToggleActionFunc(func(_ iup.Ihandle, _ int) int {
-				return mapAction(dispatch("ACTION", iup.GetAttribute(ih, "VALUE")))
+			// IUP sets VALUE only after the ACTION callback returns, so the
+			// new checked state must come from the callback's state argument.
+			iup.SetCallback(ih, "ACTION", iup.ToggleActionFunc(func(_ iup.Ihandle, state int) int {
+				return mapAction(dispatch("ACTION", toggleStateValue(state)))
 			}))
 		default:
 			return fmt.Errorf("forms/iup: ACTION not supported on %s", kind)
@@ -564,21 +585,57 @@ func (b *iupBackend) On(h Handle, event string, fn EventFunc) error {
 		if kind != Form {
 			return fmt.Errorf("forms/iup: CLOSE only supported on Form")
 		}
-		// Returning IUP_DEFAULT lets IUP hide just this dialog; returning
-		// IUP_CLOSE would call IupExitLoop and shut down the whole UI loop
-		// even when other modeless windows are still open.
-		iup.SetCallback(ih, "CLOSE_CB", iup.CloseFunc(func(_ iup.Ihandle) int {
-			if dispatch("CLOSE", "") == Veto {
-				return iup.IGNORE
-			}
-			return iup.DEFAULT
-		}))
+		// CLOSE_CB is installed when the Form is created and reads events[h]
+		// dynamically so Forms.On("Close") can replace the callback.
 
 	default:
 		return fmt.Errorf("forms/iup: unknown event %q", event)
 	}
 	b.events[h][event] = fn
 	return nil
+}
+
+// installPostMessage delivers IupPostMessage payloads on the UI thread. Posting
+// "CLOSE" to a Form simulates a native X-close for deterministic harness tests.
+func (b *iupBackend) installPostMessage(ih iup.Ihandle, h Handle) {
+	isForm := b.kind[h] == Form
+	iup.SetCallback(ih, "POSTMESSAGE_CB", iup.PostMessageFunc(func(_ iup.Ihandle, name string, _ int, _ any) int {
+		if name == "CLOSE" && isForm {
+			return mapAction(b.handleCloseEvent(h, true))
+		}
+		if fn := b.events[h]["POSTMESSAGE"]; fn != nil {
+			return mapAction(fn(Event{Source: h, Name: "POSTMESSAGE", Value: name}))
+		}
+		return iup.DEFAULT
+	}))
+}
+
+// handleCloseEvent dispatches the Form's CLOSE handler and, unless vetoed,
+// hides the form (when hide is true) and ends the main loop if it was the last
+// visible Form. Native CLOSE_CB already hides the dialog on IUP_DEFAULT.
+func (b *iupBackend) handleCloseEvent(h Handle, hide bool) Action {
+	if fn := b.events[h]["CLOSE"]; fn != nil {
+		if fn(Event{Source: h, Name: "CLOSE"}) == Veto {
+			return Veto
+		}
+	}
+	if hide {
+		if ih, ok := b.ih[h]; ok && ih != 0 {
+			iup.Hide(ih)
+		}
+	}
+	b.stopIfLastVisibleForm(h)
+	return Continue
+}
+
+// stopIfLastVisibleForm ends the main loop when no other live Form is visible.
+// IUP hides the dialog after CLOSE_CB returns DEFAULT, but GTK's main loop does
+// not exit just because no windows are left, so Forms.Show needs an explicit
+// IupExitLoop in that case.
+func (b *iupBackend) stopIfLastVisibleForm(h Handle) {
+	if !b.hasVisibleFormExcept(h) {
+		b.Stop()
+	}
 }
 
 // pushShown records h as the most recently shown form, used as the owner of a
@@ -602,6 +659,19 @@ func (b *iupBackend) popShown(h Handle) {
 			return
 		}
 	}
+}
+
+// hasVisibleFormExcept reports whether any live Form other than skip is visible.
+func (b *iupBackend) hasVisibleFormExcept(skip Handle) bool {
+	for id, ih := range b.ih {
+		if id == skip || b.kind[id] != Form || ih == 0 {
+			continue
+		}
+		if iup.GetAttribute(ih, "VISIBLE") == "YES" {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *iupBackend) ownerFor(h Handle) Handle {

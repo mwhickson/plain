@@ -2,7 +2,10 @@ package vm
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +24,7 @@ func TestFormsVM(t *testing.T) {
 	testFormsVMCallbacks(t)
 	testFormsVMLayout(t)
 	testFormsVMLifecycle(t)
+	testFormsVMNotesSample(t)
 }
 
 // newFormsHandles waits for want new live handles beyond before.
@@ -446,4 +450,113 @@ Forms.Show(mainWin)
 		t.Errorf("main window after lifecycle = %q, %v; want Form", kind, err)
 	}
 	defer app.Destroy(hs[0])
+}
+
+// testFormsVMNotesSample compiles and runs the flagship examples/notes.plain
+// notebook, then delivers a native-style close to the main window and checks
+// that the script exits cleanly after initializing its JSON notebook file.
+func testFormsVMNotesSample(t *testing.T) {
+	sourceBytes, err := os.ReadFile("../../examples/notes.plain")
+	if err != nil {
+		t.Fatalf("read examples/notes.plain: %v", err)
+	}
+	source := string(sourceBytes)
+	notesFile := filepath.Join(t.TempDir(), "notes.json")
+	seed := `{"version":1,"notes":[{"title":"E2E Note","body":"hello","category":"Work","pinned":true}]}`
+	if err := os.WriteFile(notesFile, []byte(seed), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PLAIN_NOTES_FILE", notesFile)
+
+	l := parser.NewLexer(source)
+	p := parser.NewParser(l)
+	program := p.ParseProgram()
+	if len(p.Errors()) > 0 {
+		t.Fatalf("parse errors: %v", p.ErrorList())
+	}
+	c := compiler.New()
+	if err := c.Compile(program); err != nil {
+		t.Fatalf("compile error: %v", err)
+	}
+	chunk := c.Bytecode()
+	chunk.Source = source
+	machine := NewVM(chunk)
+
+	app := modules.FormsApp()
+	if err := app.Init(); err != nil {
+		t.Skipf("display unavailable: %v", err)
+	}
+	before := snapshotHandles(app)
+	stopped := make(chan struct{})
+	driverDone := make(chan error, 1)
+	go func() {
+		defer close(driverDone)
+		deadline := time.Now().Add(8 * time.Second)
+		var mainWin forms.Handle
+		for time.Now().Before(deadline) {
+			for _, h := range app.Handles() {
+				if before[h] {
+					continue
+				}
+				if k, err := app.Kind(h); err == nil && k == forms.Form {
+					mainWin = h
+					break
+				}
+			}
+			if mainWin != forms.Zero && app.LoopLevel() > 0 {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if mainWin == forms.Zero || app.LoopLevel() == 0 {
+			app.Stop()
+			driverDone <- fmt.Errorf("notes.plain did not show its main Form")
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+		app.Post(mainWin, "CLOSE")
+		select {
+		case <-stopped:
+			driverDone <- nil
+		case <-time.After(6 * time.Second):
+			app.Stop()
+			driverDone <- fmt.Errorf("notes.plain did not exit after CLOSE")
+		}
+	}()
+
+	if err := machine.Run(); err != nil {
+		close(stopped)
+		t.Fatalf("VM error: %v", err)
+	}
+	close(stopped)
+	if err := <-driverDone; err != nil {
+		t.Fatal(err)
+	}
+	if got := app.LoopLevel(); got != 0 {
+		t.Errorf("LoopLevel after notes close = %d, want 0", got)
+	}
+	// On the UI thread again: confirm the seeded notebook was loaded.
+	var loaded bool
+	for _, h := range app.Handles() {
+		if before[h] {
+			continue
+		}
+		if k, err := app.Kind(h); err == nil && k == forms.Label {
+			if got, err := app.Get(h, "TITLE"); err == nil && strings.Contains(got, "1 note(s), 5 chars") {
+				loaded = true
+				break
+			}
+		}
+	}
+	if !loaded {
+		t.Error("notes.plain did not load seeded notebook")
+	}
+	for _, h := range app.Handles() {
+		if !before[h] {
+			app.Destroy(h)
+		}
+	}
+	if _, err := os.Stat(notesFile); err != nil {
+		t.Fatalf("seeded notebook disappeared: %v", err)
+	}
 }

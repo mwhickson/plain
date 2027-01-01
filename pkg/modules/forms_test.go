@@ -17,10 +17,12 @@ func TestForms(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	testFormsWidgetsAndProperties(t)
+	testFormsUppercaseAttributes(t)
 	testFormsMenuAndEventCallbacks(t)
 	testFormsLayoutContainers(t)
 	testFormsGridLayoutMapping(t)
 	testFormsShowStopsFromGoroutine(t)
+	testFormsShowReturnsWhenLastWindowHidden(t)
 	testFormsModalLifecycle(t)
 	testFormsNestedModalLifecycle(t)
 }
@@ -142,6 +144,23 @@ func testFormsWidgetsAndProperties(t *testing.T) {
 		t.Fatalf("Dropdown Selected = %v", got.Num)
 	}
 	_ = button
+}
+
+// Uppercase backend attribute names must survive Forms.Get/Set normalization
+// so attributes like SIZE on a TextBox or VISIBLE on a Form remain reachable.
+func testFormsUppercaseAttributes(t *testing.T) {
+	formsTestSession(t)
+	win := callForms(t, "CreateWindow", value.NewString("Raw Attributes"))
+	defer callForms(t, "Close", win)
+	multi := callForms(t, "AddMultiLineTextBox", win, value.NewString(""))
+
+	callForms(t, "Set", multi, value.NewString("SIZE"), value.NewString("72x12"))
+	if got := callForms(t, "Get", multi, value.NewString("SIZE")); got.String() != "72x12" {
+		t.Errorf("MultiLine SIZE = %q, want 72x12", got.String())
+	}
+	if got := callForms(t, "Get", win, value.NewString("VISIBLE")); got.String() != "NO" {
+		t.Errorf("Form VISIBLE before Show = %q, want NO", got.String())
+	}
 }
 
 func testFormsMenuAndEventCallbacks(t *testing.T) {
@@ -379,6 +398,36 @@ func testFormsShowStopsFromGoroutine(t *testing.T) {
 	}
 }
 
+// testFormsShowReturnsWhenLastWindowHidden verifies that allowing the last
+// visible window's CLOSE event ends the main loop without an explicit Stop.
+func testFormsShowReturnsWhenLastWindowHidden(t *testing.T) {
+	formsTestSession(t)
+	win := callForms(t, "CreateWindow", value.NewString("Last Window"))
+	defer callForms(t, "Close", win)
+	h, _ := handleFromValue(win)
+	_, app, _ := currentFormsSession()
+
+	// Deliver a native-style close on the UI thread via POSTMESSAGE "CLOSE".
+	if err := app.On(h, "POSTMESSAGE", func(forms.Event) forms.Action {
+		return forms.Continue
+	}); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		app.Post(h, "CLOSE")
+	}()
+	if _, err := formsShow([]value.Value{win}); err != nil {
+		t.Fatalf("Show returned error: %v", err)
+	}
+	if got := app.LoopLevel(); got != 0 {
+		t.Errorf("LoopLevel after last window closed = %d, want 0", got)
+	}
+	if vis, err := app.Get(h, "VISIBLE"); err != nil || vis != "NO" {
+		t.Errorf("VISIBLE after CLOSE = %q, %v; want NO", vis, err)
+	}
+}
+
 // testFormsModalLifecycle verifies that ShowModal runs a popup loop on the
 // calling (UI) thread, returns when the modal is hidden, and leaves the outer
 // main loop and other windows alive. PostMessage delivers the dismissal from a
@@ -507,17 +556,21 @@ func testFormsNestedModalLifecycle(t *testing.T) {
 // lifecycle builtins, allowing deterministic tests without a display.
 type fakeFormsBackend struct {
 	forms.Backend
-	next     forms.Handle
-	kinds    map[forms.Handle]forms.Kind
-	events   map[forms.Handle]map[string]forms.EventFunc
-	loop     int
-	shows    int
-	popups   int
-	runs     int
-	hides    int
-	destroys int
-	stops    int
-	onPopup  func()
+	next         forms.Handle
+	kinds        map[forms.Handle]forms.Kind
+	events       map[forms.Handle]map[string]forms.EventFunc
+	loop         int
+	shows        int
+	popups       int
+	runs         int
+	hides        int
+	destroys     int
+	stops        int
+	messageBoxes int
+	inputBoxes   int
+	openFiles    int
+	saveFiles    int
+	onPopup      func()
 }
 
 func newFakeFormsBackend() *fakeFormsBackend {
@@ -566,6 +619,22 @@ func (f *fakeFormsBackend) On(h forms.Handle, event string, fn forms.EventFunc) 
 }
 func (f *fakeFormsBackend) Handler(h forms.Handle, event string) (forms.EventFunc, error) {
 	return f.events[h][event], nil
+}
+func (f *fakeFormsBackend) MessageBox(title, text string, buttons forms.MessageBoxButtons, icon forms.MessageBoxIcon) (forms.MessageBoxResponse, error) {
+	f.messageBoxes++
+	return forms.ResponseYes, nil
+}
+func (f *fakeFormsBackend) InputBox(title, prompt, initial string, maxLength int) (forms.InputResult, error) {
+	f.inputBoxes++
+	return forms.InputResult{Accepted: true, Text: "dialog result"}, nil
+}
+func (f *fakeFormsBackend) OpenFile(title, filter string) (forms.DialogResult, error) {
+	f.openFiles++
+	return forms.DialogResult{Accepted: true, Path: "/tmp/opened.json"}, nil
+}
+func (f *fakeFormsBackend) SaveFile(def, title, filter string) (forms.DialogResult, error) {
+	f.saveFiles++
+	return forms.DialogResult{Accepted: true, Path: "/tmp/saved.json"}, nil
 }
 
 // TestFormsLifecycleContract verifies the window lifecycle builtins against a
@@ -656,5 +725,72 @@ func TestFormsLifecycleContract(t *testing.T) {
 	callForms(t, "Stop")
 	if fake.stops != 1 || fake.loop != 0 {
 		t.Errorf("Stop: stops=%d loop=%d; want 1, 0", fake.stops, fake.loop)
+	}
+}
+
+// TestFormsDialogsInsideModalCallback verifies that native dialog builtins can
+// be invoked while a modal Popup is running, and that closing a handle twice or
+// closing a control handle is safe.
+func TestFormsDialogsInsideModalCallback(t *testing.T) {
+	fake := newFakeFormsBackend()
+	formsMu.Lock()
+	prev := formsApp
+	formsApp = forms.New(fake)
+	formsMu.Unlock()
+	defer func() {
+		formsMu.Lock()
+		formsApp = prev
+		formsMu.Unlock()
+	}()
+
+	var dialogErr error
+	callback := value.Value{Type: value.ValBuiltin, Obj: value.BuiltinFunction(func([]value.Value) (value.Value, error) {
+		if got, err := formsMessageBox([]value.Value{
+			value.NewString("Confirm"), value.NewString("Continue?"), value.NewString("YesNo"),
+		}); err != nil || got.String() != "Yes" {
+			dialogErr = fmt.Errorf("MessageBox = %q, %v", got.String(), err)
+		}
+		if got, err := formsInputBox([]value.Value{value.NewString("Prompt"), value.NewString("Value:")}); err != nil || got.Obj.(map[string]value.Value)["Text"].String() != "dialog result" {
+			dialogErr = fmt.Errorf("InputBox = %v, %v", got, err)
+		}
+		if got, err := formsOpenFile([]value.Value{value.NewString("Open")}); err != nil || got.Obj.(map[string]value.Value)["Path"].String() != "/tmp/opened.json" {
+			dialogErr = fmt.Errorf("OpenFile = %v, %v", got, err)
+		}
+		if got, err := formsSaveFile([]value.Value{value.NewString("a.json"), value.NewString("Save")}); err != nil || got.Obj.(map[string]value.Value)["Path"].String() != "/tmp/saved.json" {
+			dialogErr = fmt.Errorf("SaveFile = %v, %v", got, err)
+		}
+		return value.NewNone(), nil
+	})}
+	session := BeginFormsSession(func(fn value.Value, args ...value.Value) (value.Value, error) {
+		builtin, ok := fn.Obj.(value.BuiltinFunction)
+		if !ok {
+			return value.NewNone(), fmt.Errorf("malformed callback")
+		}
+		return builtin(args)
+	})
+	fake.onPopup = func() {
+		_, _, _ = currentFormsSession()
+		if _, err := session.invoke(formsApp, callback); err != nil {
+			dialogErr = err
+		}
+	}
+
+	win := callForms(t, "CreateWindow", value.NewString("Dialogs In Modal"))
+	if _, err := formsShowModal([]value.Value{win}); err != nil {
+		t.Fatalf("ShowModal: %v", err)
+	}
+	if dialogErr != nil {
+		t.Fatal(dialogErr)
+	}
+	if fake.messageBoxes != 1 || fake.inputBoxes != 1 || fake.openFiles != 1 || fake.saveFiles != 1 {
+		t.Errorf("dialog counts = %d/%d/%d/%d, want 1 each", fake.messageBoxes, fake.inputBoxes, fake.openFiles, fake.saveFiles)
+	}
+
+	// Closing the same window twice must not panic or leave it live.
+	callForms(t, "Close", win)
+	callForms(t, "Close", win)
+	h, _ := handleFromValue(win)
+	if _, err := formsApp.Kind(h); err == nil {
+		t.Error("double-closed window is still live")
 	}
 }

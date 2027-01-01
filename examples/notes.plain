@@ -1,0 +1,494 @@
+' PLAIN Notes — a small native desktop notebook built with Forms, File, and JSON.
+' Run with: plain examples/notes.plain
+' Set PLAIN_NOTES_FILE to use a specific notebook file (defaults to ~/plain-notes.json).
+'
+' This sample exercises the full Forms workflow: menubar, native file and message
+' dialogs, modal confirm/prompt/about windows, a modeless statistics window,
+' HBox/GridBox layout, and a "Close" veto that protects unsaved edits.
+
+Struct Note
+    title As String
+    body As String
+    category As String
+    pinned As Boolean
+End Struct
+
+Struct NotebookFile
+    version As Numeric
+    notes As List
+End Struct
+
+Const CATEGORIES As List = ["General", "Work", "Personal", "Ideas"]
+Const NL As String = Environment.NewLine
+Const JSON_OPTIONS As Map = Map.Set(Map.Empty(), "Pretty", True)
+
+Var defaultFile As String = Environment.GetEnv("PLAIN_NOTES_FILE")
+If defaultFile == "" Then
+    defaultFile = Environment.GetHomeDir() + "/plain-notes.json"
+End If
+
+Var mainWin As Handle
+Var noteSelect As Handle
+Var titleBox As Handle
+Var categoryDrop As Handle
+Var pinnedCheck As Handle
+Var bodyBox As Handle
+Var statusLabel As Handle
+Var countLabel As Handle
+
+Var statsWin As Handle
+Var statsCreated As Boolean = False
+Var statsOpen As Boolean = False
+Var statsNotesLabel As Handle
+Var statsCharsLabel As Handle
+Var statsPinnedLabel As Handle
+Var statsCategoryLabel As Handle
+
+Var notes As List = []
+Var activeIndex As Numeric = 1
+Var notesPath As String = ""
+Var dirty As Boolean = False
+Var syncing As Boolean = False
+
+'---------- Data model ----------
+
+Function MakeNote(title As String) As Note
+    Var note As Note
+    note.title = title
+    note.body = ""
+    note.category = "General"
+    note.pinned = False
+    Return note
+End Function
+
+Function CurrentNote() As Note
+    Return notes[activeIndex]
+End Function
+
+Function UpdateCurrentNote(note As Note)
+    notes = List.Update(notes, activeIndex, note)
+End Function
+
+Function CategoryIndex(name As String) As Numeric
+    For i As Numeric = 1 To List.Len(CATEGORIES)
+        If CATEGORIES[i] == name Then
+            Return i
+        End If
+    End For
+    Return 1
+End Function
+
+Function IsCategory(name As String) As Boolean
+    Return String.InStr("|" + String.Join(CATEGORIES, "|") + "|", "|" + name + "|") > 0
+End Function
+
+Function NoteTitles() As List
+    Var titles As List = []
+    For i As Numeric = 1 To List.Len(notes)
+        Var note As Note = notes[i]
+        Var label As String = String.FromNumeric(i) + ". " + note.title
+        If note.pinned == True Then
+            label = label + " [pinned]"
+        End If
+        If dirty == True And i == activeIndex Then
+            label = label + " *"
+        End If
+        titles = List.Append(titles, label)
+    End For
+    Return titles
+End Function
+
+Function LoadNotebook(path As String)
+    notes = []
+    If File.Exists(path) == True Then
+        Var root As Struct = JSON.Parse(File.ReadText(path))
+        If Struct.HasKey(root, "notes") == True Then
+            Var loaded As List = root.notes
+            For i As Numeric = 1 To List.Len(loaded)
+                Var item As Struct = loaded[i]
+                If Struct.HasKey(item, "title") == True And Struct.HasKey(item, "body") == True Then
+                    Var note As Note = MakeNote(item.title)
+                    note.body = item.body
+                    If Struct.HasKey(item, "category") == True And IsCategory(item.category) == True Then
+                        note.category = item.category
+                    End If
+                    If Struct.HasKey(item, "pinned") == True Then
+                        note.pinned = item.pinned == True
+                    End If
+                    notes = List.Append(notes, note)
+                End If
+            End For
+        End If
+    End If
+    If List.Len(notes) == 0 Then
+        notes = List.Append(notes, MakeNote("Welcome to PLAIN Notes"))
+    End If
+    notesPath = path
+    activeIndex = 1
+    dirty = False
+    RefreshUI()
+End Function
+
+Function SaveNotebook(path As String) As Boolean
+    Var payload As NotebookFile
+    payload.version = 1
+    payload.notes = notes
+    File.WriteText(path, JSON.Stringify(payload, JSON_OPTIONS))
+    notesPath = path
+    dirty = False
+    RefreshNoteList()
+    UpdateStatus()
+    Return True
+End Function
+
+'---------- UI synchronization ----------
+
+Function RefreshNoteList()
+    syncing = True
+    Forms.SetItems(noteSelect, NoteTitles())
+    Forms.Set(noteSelect, "Selected", activeIndex)
+    syncing = False
+End Function
+
+Function LoadEditorFromNote()
+    syncing = True
+    Var note As Note = notes[activeIndex]
+    Forms.Set(titleBox, "Text", note.title)
+    Forms.Set(bodyBox, "Text", note.body)
+    Forms.Set(categoryDrop, "Selected", CategoryIndex(note.category))
+    Forms.Set(pinnedCheck, "Checked", note.pinned)
+    syncing = False
+    RefreshNoteList()
+    UpdateStatus()
+End Function
+
+Function RefreshUI()
+    LoadEditorFromNote()
+End Function
+
+Function UpdateStats()
+    If statsOpen == False Then
+        Return
+    End If
+    Var totalChars As Numeric = 0
+    Var pinnedCount As Numeric = 0
+    Var categories As String = ""
+    For i As Numeric = 1 To List.Len(notes)
+        Var note As Note = notes[i]
+        totalChars = totalChars + String.Len(note.body)
+        If note.pinned == True Then
+            pinnedCount = pinnedCount + 1
+        End If
+        If String.InStr("|" + categories + "|", "|" + note.category + "|") == 0 Then
+            If categories != "" Then
+                categories = categories + ", "
+            End If
+            categories = categories + note.category
+        End If
+    End For
+    Forms.Set(statsNotesLabel, "Text", String.FromNumeric(List.Len(notes)) + " note(s) in notebook")
+    Forms.Set(statsCharsLabel, "Text", String.FromNumeric(totalChars) + " body character(s)")
+    Forms.Set(statsPinnedLabel, "Text", String.FromNumeric(pinnedCount) + " pinned")
+    Forms.Set(statsCategoryLabel, "Text", "Categories: " + categories)
+End Function
+
+Function UpdateStatus()
+    Var name As String = notesPath
+    If name == "" Then
+        name = "unsaved notebook"
+    End If
+    If dirty == True Then
+        Forms.Set(statusLabel, "Text", "Modified — " + name)
+    Else
+        Forms.Set(statusLabel, "Text", "Saved — " + name)
+    End If
+    Forms.Set(countLabel, "Text", String.FromNumeric(List.Len(notes)) + " note(s), " +
+        String.FromNumeric(String.Len(notes[activeIndex].body)) + " chars")
+    Forms.Set(mainWin, "Title", "PLAIN Notes — " + name)
+    UpdateStats()
+End Function
+
+Function MarkDirty()
+    dirty = True
+    RefreshNoteList()
+    UpdateStatus()
+End Function
+
+'---------- Editor callbacks ----------
+
+Function OnNoteSelected(box As Handle, title As String)
+    If syncing == True Then
+        Return
+    End If
+    Var index As Numeric = Forms.Get(noteSelect, "Selected")
+    If index < 1 Or index > List.Len(notes) Then
+        Return
+    End If
+    activeIndex = index
+    LoadEditorFromNote()
+End Function
+
+Function OnTitleChanged(box As Handle, text As String)
+    If syncing == True Then
+        Return
+    End If
+    Var note As Note = CurrentNote()
+    note.title = text
+    UpdateCurrentNote(note)
+    MarkDirty()
+End Function
+
+Function OnBodyChanged(box As Handle, text As String)
+    If syncing == True Then
+        Return
+    End If
+    Var note As Note = CurrentNote()
+    note.body = text
+    UpdateCurrentNote(note)
+    MarkDirty()
+End Function
+
+Function OnCategoryChanged(box As Handle, chosen As String)
+    If syncing == True Then
+        Return
+    End If
+    Var note As Note = CurrentNote()
+    note.category = chosen
+    UpdateCurrentNote(note)
+    MarkDirty()
+End Function
+
+Function OnPinnedChanged(box As Handle, state As String)
+    If syncing == True Then
+        Return
+    End If
+    Var note As Note = CurrentNote()
+    note.pinned = state == "YES"
+    UpdateCurrentNote(note)
+    MarkDirty()
+End Function
+
+'---------- File actions ----------
+
+Function SaveAsDialog() As Boolean
+    Const res As Struct = Forms.SaveFile("notes.json", "Save Notebook", "*.json;*.*")
+    If res.Accepted == False Then
+        Return False
+    End If
+    Return SaveNotebook(res.Path)
+End Function
+
+Function SaveCurrentNotebook() As Boolean
+    If notesPath == "" Then
+        Return SaveAsDialog()
+    End If
+    Return SaveNotebook(notesPath)
+End Function
+
+Function ConfirmDiscard() As Boolean
+    If dirty == False Then
+        Return True
+    End If
+    Const answer As String = Forms.MessageBox("Unsaved Changes",
+        "Save changes to this notebook before continuing?", "YesNoCancel", "Warning")
+    If answer == "Yes" Then
+        Return SaveCurrentNotebook()
+    ElseIf answer == "No" Then
+        Return True
+    End If
+    Return False
+End Function
+
+Function OnNewNotebook()
+    If ConfirmDiscard() == False Then
+        Return
+    End If
+    notes = [MakeNote("Untitled")]
+    notesPath = ""
+    activeIndex = 1
+    dirty = False
+    RefreshUI()
+End Function
+
+Function OnOpenNotebook()
+    If ConfirmDiscard() == False Then
+        Return
+    End If
+    Const res As Struct = Forms.OpenFile("Open Notebook", "*.json;*.*")
+    If res.Accepted == True Then
+        LoadNotebook(res.Path)
+    End If
+End Function
+
+Function OnSaveNotebook()
+    SaveCurrentNotebook()
+End Function
+
+Function OnSaveAs()
+    SaveAsDialog()
+End Function
+
+Function OnExit()
+    If ConfirmDiscard() == True Then
+        Forms.Stop()
+    End If
+End Function
+
+Function OnMainClose(win As Handle) As Boolean
+    Return ConfirmDiscard()
+End Function
+
+'---------- Note actions (modal dialogs) ----------
+
+Function OnNewNote(b As Handle)
+    notes = List.Append(notes, MakeNote("Untitled " + String.FromNumeric(List.Len(notes) + 1)))
+    activeIndex = List.Len(notes)
+    dirty = True
+    RefreshUI()
+End Function
+
+Function OnRenameNote()
+    Var note As Note = CurrentNote()
+    Const res As Struct = Forms.InputBox("Rename Note", "New title:", note.title, 80)
+    If res.Accepted == True And String.Trim(res.Text) != "" Then
+        note.title = String.Trim(res.Text)
+        UpdateCurrentNote(note)
+        dirty = True
+        RefreshUI()
+    End If
+End Function
+
+Function OnDeleteNote()
+    If List.Len(notes) <= 1 Then
+        Forms.Message("Delete Note", "A notebook must keep at least one note.")
+        Return
+    End If
+    Const answer As String = Forms.MessageBox("Delete Note",
+        "Delete '" + notes[activeIndex].title + "'?", "YesNo", "Question")
+    If answer == "Yes" Then
+        notes = List.Delete(notes, activeIndex)
+        If activeIndex > List.Len(notes) Then
+            activeIndex = List.Len(notes)
+        End If
+        dirty = True
+        RefreshUI()
+    End If
+End Function
+
+Function OnAllowClose(win As Handle) As Boolean
+    Return True
+End Function
+
+Function OnHideAbout(b As Handle)
+    Forms.Hide(aboutWin)
+End Function
+
+Var aboutWin As Handle
+
+Function OnAbout()
+    aboutWin = Forms.CreateWindow("About PLAIN Notes", 360, 200)
+    Forms.Set(aboutWin, "Margin", "12x12")
+    Forms.Set(aboutWin, "Gap", 10)
+    Forms.AddLabel(aboutWin, "PLAIN Notes" + NL + NL +
+        "A native desktop notebook demonstrating PLAIN Forms," + NL +
+        "File and JSON persistence, modal dialogs, and modeless windows.")
+    Var aboutRow As Handle = Forms.AddHBox(aboutWin, 8)
+    Forms.AddLabel(aboutRow, "")
+    Forms.Set(aboutRow, "Expand", True)
+    Var okButton As Handle = Forms.AddButton(aboutRow, "OK", OnHideAbout)
+    Forms.On(aboutWin, "Close", OnAllowClose)
+    Forms.ShowModal(aboutWin)
+    Forms.Close(aboutWin)
+End Function
+
+'---------- Modeless statistics window ----------
+
+Function OnStatsClose(win As Handle) As Boolean
+    statsOpen = False
+    Return True
+End Function
+
+Function OnOpenStats()
+    If statsCreated == False Then
+        statsWin = Forms.CreateWindow("Notebook Statistics", 300, 180)
+        Forms.Set(statsWin, "Margin", "12x12")
+        Forms.AddLabel(statsWin, "Live notebook summary:")
+        statsNotesLabel = Forms.AddLabel(statsWin, "")
+        statsCharsLabel = Forms.AddLabel(statsWin, "")
+        statsPinnedLabel = Forms.AddLabel(statsWin, "")
+        statsCategoryLabel = Forms.AddLabel(statsWin, "")
+        Forms.On(statsWin, "Close", OnStatsClose)
+        statsCreated = True
+    End If
+    statsOpen = True
+    Forms.Show(statsWin)
+    UpdateStats()
+End Function
+
+'---------- Build the main window ----------
+
+mainWin = Forms.CreateWindow("PLAIN Notes", 700, 480)
+Forms.Set(mainWin, "Margin", "10x10")
+Forms.Set(mainWin, "Gap", 8)
+Forms.Set(mainWin, "Fill", True)
+
+Forms.SetMenu(mainWin, [
+    ["File", [
+        ["New Notebook", OnNewNotebook],
+        ["Open Notebook...", OnOpenNotebook],
+        ["Save Notebook", OnSaveNotebook],
+        ["Save Notebook As...", OnSaveAs],
+        ["-"],
+        ["Exit", OnExit]
+    ]],
+    ["Note", [
+        ["New Note", OnNewNote],
+        ["Rename...", OnRenameNote],
+        ["Delete...", OnDeleteNote]
+    ]],
+    ["View", [
+        ["Statistics...", OnOpenStats]
+    ]],
+    ["Help", [
+        ["About...", OnAbout]
+    ]]
+])
+
+' Note picker row.
+Var selectorRow As Handle = Forms.AddHBox(mainWin, 8)
+Forms.AddLabel(selectorRow, "Note:")
+noteSelect = Forms.AddDropdown(selectorRow, ["Untitled"], OnNoteSelected)
+Forms.Set(noteSelect, "Expand", True)
+Var newNoteBtn As Handle = Forms.AddButton(selectorRow, "New Note", OnNewNote)
+Var deleteNoteBtn As Handle = Forms.AddButton(selectorRow, "Delete...", OnDeleteNote)
+
+' Metadata rows (kept as simple rows to avoid odd GridBox cell packing).
+Var titleRow As Handle = Forms.AddHBox(mainWin, 8)
+Forms.AddLabel(titleRow, "Title:")
+titleBox = Forms.AddTextBox(titleRow, "", OnTitleChanged)
+Forms.Set(titleBox, "Expand", True)
+
+Var metaRow As Handle = Forms.AddHBox(mainWin, 8)
+Forms.AddLabel(metaRow, "Category:")
+categoryDrop = Forms.AddDropdown(metaRow, CATEGORIES, OnCategoryChanged)
+pinnedCheck = Forms.AddCheckBox(metaRow, "Pinned", OnPinnedChanged)
+
+' Editor body.
+Forms.AddLabel(mainWin, "Text:")
+bodyBox = Forms.AddMultiLineTextBox(mainWin, "", OnBodyChanged)
+Forms.Set(bodyBox, "SIZE", "80x14")
+Forms.Set(bodyBox, "Expand", True)
+
+' Status and quick actions.
+Var bottomRow As Handle = Forms.AddHBox(mainWin, 8)
+statusLabel = Forms.AddLabel(bottomRow, "Ready.")
+Forms.Set(statusLabel, "Expand", True)
+countLabel = Forms.AddLabel(bottomRow, "")
+Var saveBtn As Handle = Forms.AddButton(bottomRow, "Save", OnSaveNotebook)
+Var statsBtn As Handle = Forms.AddButton(bottomRow, "Statistics...", OnOpenStats)
+Var quitBtn As Handle = Forms.AddButton(bottomRow, "Quit", OnExit)
+
+Forms.On(mainWin, "Close", OnMainClose)
+
+LoadNotebook(defaultFile)
+Forms.Show(mainWin)
