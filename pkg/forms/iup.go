@@ -124,11 +124,15 @@ func mapAction(a Action) int {
 
 func (b *iupBackend) CreateForm(title string, menu []MenuItem) (Handle, error) {
 	box := iup.Vbox()
-	iup.SetAttribute(box, "MARGIN", "8x8")
-	iup.SetAttribute(box, "GAP", "4")
+	iup.SetAttribute(box, "MARGIN", "10x10")
+	iup.SetAttribute(box, "GAP", "6")
+	// Keep form children aligned to the top/left instead of stretched oddly.
+	iup.SetAttribute(box, "ALIGNMENT", "ALEFT")
 	dlg := iup.Dialog(box)
 	iup.SetAttribute(dlg, "TITLE", title)
 	iup.SetAttribute(dlg, "SIZE", "480x320")
+	// Allow users to resize larger, but avoid clipping below the natural size.
+	iup.SetAttribute(dlg, "SHRINK", "NO")
 	if len(menu) > 0 {
 		iup.SetAttributeHandle(dlg, "MENU", b.buildMenu(menu))
 	}
@@ -248,25 +252,33 @@ func (b *iupBackend) CreateControl(parent Handle, spec ControlSpec) (Handle, err
 			iup.SetAttribute(h, "TITLE", spec.Value)
 		}
 		iup.SetAttribute(h, "WORDWRAP", "YES")
+		// Labels should not steal horizontal space from inputs in HBoxes.
+		iup.SetAttribute(h, "EXPAND", "NO")
 
 	case Button:
 		h = iup.Button(spec.Title)
 		if spec.Value != "" {
 			iup.SetAttribute(h, "TITLE", spec.Value)
 		}
+		iup.SetAttribute(h, "EXPAND", "NO")
 
 	case TextBox:
 		if spec.Multiline {
 			h = iup.MultiLine()
 			iup.SetAttribute(h, "SCROLLBARS", "YES")
+			iup.SetAttribute(h, "EXPAND", "YES")
 		} else {
 			h = iup.Text()
+			// Single-line inputs should grow horizontally in rows.
+			iup.SetAttribute(h, "EXPAND", "HORIZONTAL")
 		}
 		iup.SetAttribute(h, "VALUE", spec.Value)
 
 	case Dropdown:
 		h = iup.List()
 		iup.SetAttribute(h, "DROPDOWN", "YES")
+		// Dropdowns keep natural width by default; callers can opt into EXPAND.
+		iup.SetAttribute(h, "EXPAND", "NO")
 		// IUP List items use numeric attributes "1", "2", ... before mapping;
 		// APPEND belongs to IupText's edit box and is ignored here.
 		for i, item := range spec.Items {

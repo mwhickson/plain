@@ -542,7 +542,7 @@ func testFormsVMNotesSample(t *testing.T) {
 			continue
 		}
 		if k, err := app.Kind(h); err == nil && k == forms.Label {
-			if got, err := app.Get(h, "TITLE"); err == nil && strings.Contains(got, "1 note(s), 5 chars") {
+			if got, err := app.Get(h, "TITLE"); err == nil && strings.Contains(got, "Note 1 of 1") && strings.Contains(got, "5 chars") {
 				loaded = true
 				break
 			}

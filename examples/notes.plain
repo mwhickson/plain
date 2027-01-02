@@ -4,7 +4,7 @@
 '
 ' This sample exercises the full Forms workflow: menubar, native file and message
 ' dialogs, modal confirm/prompt/about windows, a modeless statistics window,
-' HBox/GridBox layout, and a "Close" veto that protects unsaved edits.
+' HBox layout, and a "Close" veto that protects unsaved edits.
 
 Struct Note
     title As String
@@ -35,6 +35,7 @@ Var pinnedCheck As Handle
 Var bodyBox As Handle
 Var statusLabel As Handle
 Var countLabel As Handle
+Var infoLabel As Handle
 
 Var statsWin As Handle
 Var statsCreated As Boolean = False
@@ -186,10 +187,10 @@ Function UpdateStats()
             categories = categories + note.category
         End If
     End For
-    Forms.Set(statsNotesLabel, "Text", String.FromNumeric(List.Len(notes)) + " note(s) in notebook")
-    Forms.Set(statsCharsLabel, "Text", String.FromNumeric(totalChars) + " body character(s)")
-    Forms.Set(statsPinnedLabel, "Text", String.FromNumeric(pinnedCount) + " pinned")
-    Forms.Set(statsCategoryLabel, "Text", "Categories: " + categories)
+    Forms.Set(statsNotesLabel, "Text", "Notebook: " + String.FromNumeric(List.Len(notes)) + " note(s)")
+    Forms.Set(statsCharsLabel, "Text", "Body text: " + String.FromNumeric(totalChars) + " character(s)")
+    Forms.Set(statsPinnedLabel, "Text", "Pinned notes: " + String.FromNumeric(pinnedCount))
+    Forms.Set(statsCategoryLabel, "Text", "Categories in use: " + categories)
 End Function
 
 Function UpdateStatus()
@@ -197,13 +198,19 @@ Function UpdateStatus()
     If name == "" Then
         name = "unsaved notebook"
     End If
+    Var state As String = "Saved"
     If dirty == True Then
-        Forms.Set(statusLabel, "Text", "Modified — " + name)
-    Else
-        Forms.Set(statusLabel, "Text", "Saved — " + name)
+        state = "Modified"
     End If
-    Forms.Set(countLabel, "Text", String.FromNumeric(List.Len(notes)) + " note(s), " +
+    Var pinnedText As String = "No"
+    If notes[activeIndex].pinned == True Then
+        pinnedText = "Yes"
+    End If
+    Forms.Set(statusLabel, "Text", state + " | " + name)
+    Forms.Set(countLabel, "Text", "Note " + String.FromNumeric(activeIndex) + " of " +
+        String.FromNumeric(List.Len(notes)) + " | " +
         String.FromNumeric(String.Len(notes[activeIndex].body)) + " chars")
+    Forms.Set(infoLabel, "Text", "Category: " + notes[activeIndex].category + "   Pinned: " + pinnedText)
     Forms.Set(mainWin, "Title", "PLAIN Notes — " + name)
     UpdateStats()
 End Function
@@ -349,7 +356,7 @@ End Function
 
 Function OnRenameNote()
     Var note As Note = CurrentNote()
-    Const res As Struct = Forms.InputBox("Rename Note", "New title:", note.title, 80)
+    Const res As Struct = Forms.InputBox("Rename Notebook Entry", "New title:", note.title, 80)
     If res.Accepted == True And String.Trim(res.Text) != "" Then
         note.title = String.Trim(res.Text)
         UpdateCurrentNote(note)
@@ -386,12 +393,12 @@ End Function
 Var aboutWin As Handle
 
 Function OnAbout()
-    aboutWin = Forms.CreateWindow("About PLAIN Notes", 360, 200)
-    Forms.Set(aboutWin, "Margin", "12x12")
-    Forms.Set(aboutWin, "Gap", 10)
-    Forms.AddLabel(aboutWin, "PLAIN Notes" + NL + NL +
-        "A native desktop notebook demonstrating PLAIN Forms," + NL +
-        "File and JSON persistence, modal dialogs, and modeless windows.")
+    aboutWin = Forms.CreateWindow("About PLAIN Notes", 420, 170)
+    Forms.Set(aboutWin, "Margin", "14x14")
+    Forms.Set(aboutWin, "Gap", 8)
+    Forms.AddLabel(aboutWin, "PLAIN Notes")
+    Forms.AddLabel(aboutWin, "A small native notebook built with PLAIN Forms.")
+    Forms.AddLabel(aboutWin, "Shows menus, dialogs, file/JSON persistence, and modeless windows.")
     Var aboutRow As Handle = Forms.AddHBox(aboutWin, 8)
     Forms.AddLabel(aboutRow, "")
     Forms.Set(aboutRow, "Expand", True)
@@ -410,9 +417,10 @@ End Function
 
 Function OnOpenStats()
     If statsCreated == False Then
-        statsWin = Forms.CreateWindow("Notebook Statistics", 300, 180)
-        Forms.Set(statsWin, "Margin", "12x12")
-        Forms.AddLabel(statsWin, "Live notebook summary:")
+        statsWin = Forms.CreateWindow("Notebook Statistics", 360, 200)
+        Forms.Set(statsWin, "Margin", "14x14")
+        Forms.Set(statsWin, "Gap", 8)
+        Forms.AddLabel(statsWin, "Live notebook summary")
         statsNotesLabel = Forms.AddLabel(statsWin, "")
         statsCharsLabel = Forms.AddLabel(statsWin, "")
         statsPinnedLabel = Forms.AddLabel(statsWin, "")
@@ -427,10 +435,9 @@ End Function
 
 '---------- Build the main window ----------
 
-mainWin = Forms.CreateWindow("PLAIN Notes", 700, 480)
-Forms.Set(mainWin, "Margin", "10x10")
+mainWin = Forms.CreateWindow("PLAIN Notes", 760, 520)
+Forms.Set(mainWin, "Margin", "12x12")
 Forms.Set(mainWin, "Gap", 8)
-Forms.Set(mainWin, "Fill", True)
 
 Forms.SetMenu(mainWin, [
     ["File", [
@@ -454,39 +461,46 @@ Forms.SetMenu(mainWin, [
     ]]
 ])
 
-' Note picker row.
+' Notebook picker row.
 Var selectorRow As Handle = Forms.AddHBox(mainWin, 8)
-Forms.AddLabel(selectorRow, "Note:")
+Forms.Set(selectorRow, "Alignment", "ACENTER")
+Forms.AddLabel(selectorRow, "Notebook:")
 noteSelect = Forms.AddDropdown(selectorRow, ["Untitled"], OnNoteSelected)
 Forms.Set(noteSelect, "Expand", True)
 Var newNoteBtn As Handle = Forms.AddButton(selectorRow, "New Note", OnNewNote)
 Var deleteNoteBtn As Handle = Forms.AddButton(selectorRow, "Delete...", OnDeleteNote)
 
-' Metadata rows (kept as simple rows to avoid odd GridBox cell packing).
+' Note title (single line).
 Var titleRow As Handle = Forms.AddHBox(mainWin, 8)
+Forms.Set(titleRow, "Alignment", "ACENTER")
 Forms.AddLabel(titleRow, "Title:")
 titleBox = Forms.AddTextBox(titleRow, "", OnTitleChanged)
 Forms.Set(titleBox, "Expand", True)
 
-Var metaRow As Handle = Forms.AddHBox(mainWin, 8)
-Forms.AddLabel(metaRow, "Category:")
-categoryDrop = Forms.AddDropdown(metaRow, CATEGORIES, OnCategoryChanged)
-pinnedCheck = Forms.AddCheckBox(metaRow, "Pinned", OnPinnedChanged)
+' Info band above the note body.
+Var infoBand As Handle = Forms.AddHBox(mainWin, 10)
+Forms.Set(infoBand, "Alignment", "ACENTER")
+Forms.AddLabel(infoBand, "Category:")
+categoryDrop = Forms.AddDropdown(infoBand, CATEGORIES, OnCategoryChanged)
+pinnedCheck = Forms.AddCheckBox(infoBand, "Pinned", OnPinnedChanged)
+infoLabel = Forms.AddLabel(infoBand, "")
+Forms.Set(infoLabel, "Expand", True)
+Var statsBtn As Handle = Forms.AddButton(infoBand, "Statistics...", OnOpenStats)
 
-' Editor body.
-Forms.AddLabel(mainWin, "Text:")
+' Note body (predominant area).
+Forms.AddLabel(mainWin, "Note text:")
 bodyBox = Forms.AddMultiLineTextBox(mainWin, "", OnBodyChanged)
-Forms.Set(bodyBox, "SIZE", "80x14")
+Forms.Set(bodyBox, "SIZE", "120x18")
 Forms.Set(bodyBox, "Expand", True)
 
-' Status and quick actions.
-Var bottomRow As Handle = Forms.AddHBox(mainWin, 8)
-statusLabel = Forms.AddLabel(bottomRow, "Ready.")
+' Status bar (file/state details).
+Var statusBar As Handle = Forms.AddHBox(mainWin, 8)
+Forms.Set(statusBar, "Alignment", "ACENTER")
+statusLabel = Forms.AddLabel(statusBar, "Ready.")
 Forms.Set(statusLabel, "Expand", True)
-countLabel = Forms.AddLabel(bottomRow, "")
-Var saveBtn As Handle = Forms.AddButton(bottomRow, "Save", OnSaveNotebook)
-Var statsBtn As Handle = Forms.AddButton(bottomRow, "Statistics...", OnOpenStats)
-Var quitBtn As Handle = Forms.AddButton(bottomRow, "Quit", OnExit)
+countLabel = Forms.AddLabel(statusBar, "")
+Var saveBtn As Handle = Forms.AddButton(statusBar, "Save", OnSaveNotebook)
+Var quitBtn As Handle = Forms.AddButton(statusBar, "Quit", OnExit)
 
 Forms.On(mainWin, "Close", OnMainClose)
 
