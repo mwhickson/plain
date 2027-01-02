@@ -203,26 +203,40 @@ func (b *iupBackend) CreateContainer(parent Handle, spec ContainerSpec) (Handle,
 		return 0, fmt.Errorf("forms/iup: parent %d is not a container", parent)
 	}
 	var box iup.Ihandle
+	var childContainer iup.Ihandle
 	switch spec.Kind {
 	case HBox:
 		box = iup.Hbox()
 		// Rows should take width but not steal vertical space from the main content.
 		iup.SetAttribute(box, "EXPAND", "HORIZONTAL")
 		iup.SetAttribute(box, "NORMALIZESIZE", "NO")
+		childContainer = box
 	case VBox:
 		box = iup.Vbox()
 		iup.SetAttribute(box, "EXPAND", "HORIZONTAL")
 		iup.SetAttribute(box, "NORMALIZESIZE", "NO")
+		childContainer = box
 	case GridBox:
 		box = iup.GridBox()
 		iup.SetAttribute(box, "EXPAND", "HORIZONTAL")
 		iup.SetAttribute(box, "NORMALIZESIZE", "NO")
 		iup.SetAttribute(box, "FITTOCHILDREN", "YES")
+		childContainer = box
+	case ScrollBox:
+		inner := iup.Vbox()
+		iup.SetAttribute(inner, "ALIGNMENT", "ALEFT")
+		iup.SetAttribute(inner, "GAP", "6")
+		iup.SetAttribute(inner, "NORMALIZESIZE", "NO")
+		box = iup.ScrollBox(inner)
+		// Scroll area should consume available space and show scrollbars as needed.
+		iup.SetAttribute(box, "EXPAND", "YES")
+		iup.SetAttribute(box, "SCROLLBAR", "YES")
+		childContainer = inner
 	default:
 		return 0, fmt.Errorf("forms/iup: unsupported container kind %q", spec.Kind)
 	}
 	iup.Append(parentBox, box)
-	h := b.alloc(box, spec.Kind, parent, box)
+	h := b.alloc(box, spec.Kind, parent, childContainer)
 	if spec.Gap > 0 {
 		_ = b.Set(h, "Gap", strconv.Itoa(spec.Gap))
 	}
@@ -368,9 +382,13 @@ func resolveProperty(kind Kind, key string) (string, error) {
 		return "ACTIVE", nil
 	case "readonly":
 		return "READONLY", nil
-	case "size":
+	case "size", "rastersize":
 		if kind == Form {
-			return "SIZE", nil
+			return "RASTERSIZE", nil
+		}
+	case "minsize":
+		if kind == Form {
+			return "MINSIZE", nil
 		}
 	case "gap":
 		if kind == GridBox {
@@ -386,6 +404,10 @@ func resolveProperty(kind Kind, key string) (string, error) {
 	case "fill":
 		if IsContainer(kind) {
 			return "EXPANDCHILDREN", nil
+		}
+	case "scrollbar":
+		if kind == ScrollBox {
+			return "SCROLLBAR", nil
 		}
 	case "alignment":
 		if IsContainer(kind) {
@@ -408,9 +430,18 @@ func resolveProperty(kind Kind, key string) (string, error) {
 // attrTarget redirects Form layout attributes to its inner Vbox, since IUP's
 // Dialog itself has no GAP/MARGIN/ALIGNMENT/FILL attributes.
 func (b *iupBackend) attrTarget(h Handle, attr string) iup.Ihandle {
-	if b.kind[h] == Form {
+	switch b.kind[h] {
+	case Form:
 		switch attr {
 		case "GAP", "MARGIN", "ALIGNMENT", "EXPANDCHILDREN":
+			if box := b.container[h]; box != 0 {
+				return box
+			}
+		}
+	case ScrollBox:
+		// Layout attributes apply to the inner VBox; scroll attributes apply to the ScrollBox itself.
+		switch attr {
+		case "GAP", "MARGIN", "ALIGNMENT", "EXPANDCHILDREN", "NORMALIZESIZE":
 			if box := b.container[h]; box != 0 {
 				return box
 			}
@@ -718,12 +749,8 @@ func (b *iupBackend) Show(h Handle) error {
 		return err
 	}
 	if b.kind[h] == Form {
-		// Compute natural layout size. If no explicit minimum was set, use the
-		// natural size as MINSIZE to prevent clipping on resize.
+		// Compute natural layout size before mapping/showing.
 		iup.Refresh(ih)
-		if iup.GetAttribute(ih, "MINSIZE") == "" {
-			iup.SetAttribute(ih, "MINSIZE", iup.GetAttribute(ih, "RASTERSIZE"))
-		}
 	}
 	if iup.Show(ih) == iup.ERROR {
 		return fmt.Errorf("forms/iup: Show failed")
@@ -755,9 +782,8 @@ func (b *iupBackend) Popup(h Handle) (int, error) {
 		}
 	}
 	iup.SetAttribute(ih, "TOPMOST", "YES")
-	// Keep modal dialogs from being resized smaller than their content.
+	// Compute natural layout size before mapping/showing.
 	iup.Refresh(ih)
-	iup.SetAttribute(ih, "MINSIZE", iup.GetAttribute(ih, "RASTERSIZE"))
 
 	var disabled []activeRestore
 	for _, id := range b.shown {

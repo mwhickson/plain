@@ -176,6 +176,7 @@ func GetFormsModule() value.Value {
 		"AddHBox":             formsAddHBox,
 		"AddVBox":             formsAddVBox,
 		"AddGridBox":          formsAddGridBox,
+		"AddScrollBox":        formsAddScrollBox,
 		"SetMenu":             formsSetMenu,
 		"Set":                 formsSet,
 		"Get":                 formsGet,
@@ -531,6 +532,10 @@ func formsAddGridBox(args []value.Value) (value.Value, error) {
 	return addContainer(args, forms.GridBox)
 }
 
+func formsAddScrollBox(args []value.Value) (value.Value, error) {
+	return addContainer(args, forms.ScrollBox)
+}
+
 // addContainer creates a layout container under a window or another container:
 //
 //	AddHBox(parent [, gap])
@@ -657,7 +662,7 @@ var numericProperties = map[string]bool{
 func normalizeProperty(key string) (string, bool) {
 	name := strings.ToLower(strings.TrimSpace(key))
 	switch name {
-	case "text", "title", "caption", "value", "size", "margin", "alignment",
+	case "text", "title", "caption", "value", "size", "minsize", "rastersize", "margin", "alignment", "scrollbar",
 		"checked", "enabled", "active", "readonly", "expand", "fill",
 		"gap", "columns", "rows", "selected":
 		return name, true

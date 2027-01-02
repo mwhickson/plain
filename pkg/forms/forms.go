@@ -22,6 +22,7 @@ const (
 	HBox        Kind = "HBox"
 	VBox        Kind = "VBox"
 	GridBox     Kind = "GridBox"
+	ScrollBox   Kind = "ScrollBox"
 	Label       Kind = "Label"
 	Button      Kind = "Button"
 	TextBox     Kind = "TextBox"
@@ -33,7 +34,7 @@ const (
 // IsContainer reports whether a kind can hold child controls or containers.
 func IsContainer(kind Kind) bool {
 	switch kind {
-	case Form, HBox, VBox, GridBox:
+	case Form, HBox, VBox, GridBox, ScrollBox:
 		return true
 	}
 	return false
