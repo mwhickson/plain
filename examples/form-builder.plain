@@ -1,21 +1,10 @@
-' PLAIN Form Builder - schema-driven native form designer (early MVP).
+' PLAIN Form Builder - schema-driven native form designer (MVP).
 ' Run with: plain examples/form-builder.plain
-'
-' Goal: a small VB/Delphi/GLADE-style builder foundation.
-' This MVP keeps a form spec in PLAIN data, edits it through native controls,
-' renders a live preview window, and exports generated PLAIN code.
-'
-' Current scope (slow-and-steady):
-' - flat component list rendered into a scrollable preview root
-' - add/select/move/delete components
-' - edit common properties
-' - live preview + exported .plain snippet
-'
-' Not yet: drag/drop WYSIWYG, nested reparenting UI, property inspectors by type.
 
 Struct Component
     kind As String
     name As String
+    parent As String
     title As String
     value As String
     items As String
@@ -26,16 +15,13 @@ Struct Component
     columns As Numeric
 End Struct
 
-'---------- App state ----------
-
 Var mainWin As Handle
 Var statusLabel As Handle
-
 Var formTitleBox As Handle
 Var formWidthBox As Handle
 Var formHeightBox As Handle
-
 Var componentSelect As Handle
+Var parentSelect As Handle
 Var kindLabel As Handle
 Var nameBox As Handle
 Var titleBox As Handle
@@ -46,22 +32,24 @@ Var checkedBox As Handle
 Var multilineBox As Handle
 Var gapBox As Handle
 Var columnsBox As Handle
-
 Var previewWin As Handle
 Var previewCreated As Boolean = False
-
 Var exportWin As Handle
 Var exportBox As Handle
 Var exportCreated As Boolean = False
-
 Var components As List = []
 Var selectedIndex As Numeric = 1
 Var syncing As Boolean = False
+
+Function IsContainerKind(kind As String) As Boolean
+    Return kind == "HBox" Or kind == "VBox" Or kind == "GridBox" Or kind == "ScrollBox"
+End Function
 
 Function NewComponent(kind As String) As Component
     Var c As Component
     c.kind = kind
     c.name = kind + String.FromNumeric(List.Len(components) + 1)
+    c.parent = ""
     c.title = kind
     c.value = ""
     c.items = "Option 1, Option 2, Option 3"
@@ -70,7 +58,6 @@ Function NewComponent(kind As String) As Component
     c.multiline = False
     c.gap = 6
     c.columns = 2
-
     If kind == "Label" Then
         c.title = "Label text"
     End If
@@ -79,39 +66,18 @@ Function NewComponent(kind As String) As Component
         c.callback = "OnButtonClick"
     End If
     If kind == "TextBox" Then
-        c.title = "TextBox"
         c.value = ""
         c.callback = "OnTextChanged"
     End If
     If kind == "Dropdown" Then
-        c.title = "Dropdown"
         c.value = "Option 1"
         c.callback = "OnSelectionChanged"
     End If
     If kind == "CheckBox" Then
         c.title = "Check me"
-        c.callback = "OnChecked"
     End If
     If kind == "RadioButton" Then
         c.title = "Option"
-        c.callback = "OnRadioChanged"
-    End If
-    If kind == "HBox" Then
-        c.title = "HBox"
-        c.gap = 8
-    End If
-    If kind == "VBox" Then
-        c.title = "VBox"
-        c.gap = 8
-    End If
-    If kind == "GridBox" Then
-        c.title = "GridBox"
-        c.gap = 8
-        c.columns = 2
-    End If
-    If kind == "ScrollBox" Then
-        c.title = "ScrollBox"
-        c.gap = 8
     End If
     Return c
 End Function
@@ -120,25 +86,49 @@ Function Status(msg As String)
     Forms.Set(statusLabel, "Text", msg)
 End Function
 
-Function ComponentSummary(index As Numeric, c As Component) As String
-    Return String.FromNumeric(index) + ". " + c.kind + " - " + c.name
+Function HasSelection() As Boolean
+    Return List.Len(components) > 0 And selectedIndex >= 1 And selectedIndex <= List.Len(components)
+End Function
+
+Function SelectedComponent() As Component
+    If HasSelection() == False Then
+        Return NewComponent("Label")
+    End If
+    Return components[selectedIndex]
+End Function
+
+Function RefreshParentList()
+    Var names As List = ["(root)"]
+    Var i As Numeric = 1
+    While i <= List.Len(components)
+        Var c As Component = components[i]
+        If IsContainerKind(c.kind) == True Then
+            names = List.Append(names, c.name)
+        End If
+        i = i + 1
+    End While
+    Forms.SetItems(parentSelect, names)
 End Function
 
 Function RefreshComponentList()
     Var names As List = []
     Var i As Numeric = 1
     While i <= List.Len(components)
-        names = List.Append(names, ComponentSummary(i, components[i]))
+        Var c As Component = components[i]
+        Var line As String = String.FromNumeric(i) + ". " + c.kind + " - " + c.name
+        If c.parent != "" Then
+            line = line + " (in " + c.parent + ")"
+        End If
+        names = List.Append(names, line)
         i = i + 1
     End While
     If List.Len(names) == 0 Then
         names = ["(no components)"]
+        selectedIndex = 1
     End If
     Forms.SetItems(componentSelect, names)
-    If List.Len(components) == 0 Then
-        selectedIndex = 1
-        Forms.Set(componentSelect, "Value", "1")
-    Else
+    RefreshParentList()
+    If List.Len(components) > 0 Then
         If selectedIndex > List.Len(components) Then
             selectedIndex = List.Len(components)
         End If
@@ -146,15 +136,9 @@ Function RefreshComponentList()
             selectedIndex = 1
         End If
         Forms.Set(componentSelect, "Value", String.FromNumeric(selectedIndex))
+    Else
+        Forms.Set(componentSelect, "Value", "1")
     End If
-End Function
-
-Function SelectedComponent() As Component
-    Return components[selectedIndex]
-End Function
-
-Function HasSelection() As Boolean
-    Return List.Len(components) > 0 And selectedIndex >= 1 And selectedIndex <= List.Len(components)
 End Function
 
 Function LoadSelectedToEditor()
@@ -162,6 +146,7 @@ Function LoadSelectedToEditor()
     If HasSelection() == False Then
         Forms.Set(kindLabel, "Text", "Kind: (none)")
         Forms.Set(nameBox, "Text", "")
+        Forms.Set(parentSelect, "Value", "1")
         Forms.Set(titleBox, "Text", "")
         Forms.Set(valueBox, "Text", "")
         Forms.Set(itemsBox, "Text", "")
@@ -173,10 +158,14 @@ Function LoadSelectedToEditor()
         syncing = False
         Return
     End If
-
     Var c As Component = SelectedComponent()
     Forms.Set(kindLabel, "Text", "Kind: " + c.kind)
     Forms.Set(nameBox, "Text", c.name)
+    If c.parent == "" Then
+        Forms.Set(parentSelect, "Text", "(root)")
+    Else
+        Forms.Set(parentSelect, "Text", c.parent)
+    End If
     Forms.Set(titleBox, "Text", c.title)
     Forms.Set(valueBox, "Text", c.value)
     Forms.Set(itemsBox, "Text", c.items)
@@ -189,38 +178,58 @@ Function LoadSelectedToEditor()
 End Function
 
 Function SaveEditorToSelected()
-    If syncing == True Then
+    If syncing == True Or HasSelection() == False Then
         Return
     End If
-    If HasSelection() == False Then
-        Return
-    End If
-
     Var c As Component = SelectedComponent()
-    c.name = Forms.Get(nameBox, "Text")
+    Var oldName As String = c.name
+    c.name = String.Trim(Forms.Get(nameBox, "Text"))
+    If c.name == "" Then
+        c.name = oldName
+    End If
+    Var parentName As String = Forms.Get(parentSelect, "Text")
+    If parentName == "(root)" Or parentName == c.name Then
+        c.parent = ""
+    Else
+        c.parent = parentName
+    End If
     c.title = Forms.Get(titleBox, "Text")
     c.value = Forms.Get(valueBox, "Text")
     c.items = Forms.Get(itemsBox, "Text")
     c.callback = Forms.Get(callbackBox, "Text")
     c.checked = Forms.Get(checkedBox, "Checked") == "YES"
     c.multiline = Forms.Get(multilineBox, "Checked") == "YES"
-
-    Const gapText As String = Forms.Get(gapBox, "Text")
+    Var gapText As String = String.Trim(Forms.Get(gapBox, "Text"))
     If gapText != "" Then
         c.gap = String.ToNumeric(gapText)
     End If
-    Const colsText As String = Forms.Get(columnsBox, "Text")
+    Var colsText As String = String.Trim(Forms.Get(columnsBox, "Text"))
     If colsText != "" Then
         c.columns = String.ToNumeric(colsText)
     End If
-
     components = List.Update(components, selectedIndex, c)
+    If oldName != c.name Then
+        Var i As Numeric = 1
+        While i <= List.Len(components)
+            Var child As Component = components[i]
+            If child.parent == oldName Then
+                child.parent = c.name
+                components = List.Update(components, i, child)
+            End If
+            i = i + 1
+        End While
+    End If
     RefreshComponentList()
+    LoadSelectedToEditor()
     Status("Updated " + c.name + ".")
 End Function
 
 Function AddKind(kind As String)
+    SaveEditorToSelected()
     Var c As Component = NewComponent(kind)
+    If HasSelection() == True And IsContainerKind(SelectedComponent().kind) == True Then
+        c.parent = SelectedComponent().name
+    End If
     components = List.Append(components, c)
     selectedIndex = List.Len(components)
     RefreshComponentList()
@@ -231,50 +240,39 @@ End Function
 Function OnAddLabel(btn As Handle)
     AddKind("Label")
 End Function
-
 Function OnAddButton(btn As Handle)
     AddKind("Button")
 End Function
-
 Function OnAddTextBox(btn As Handle)
     AddKind("TextBox")
 End Function
-
 Function OnAddDropdown(btn As Handle)
     AddKind("Dropdown")
 End Function
-
 Function OnAddCheckBox(btn As Handle)
     AddKind("CheckBox")
 End Function
-
-Function OnAddRadioButton(btn As Handle)
+Function OnAddRadio(btn As Handle)
     AddKind("RadioButton")
 End Function
-
 Function OnAddHBox(btn As Handle)
     AddKind("HBox")
 End Function
-
 Function OnAddVBox(btn As Handle)
     AddKind("VBox")
 End Function
-
-Function OnAddGridBox(btn As Handle)
+Function OnAddGrid(btn As Handle)
     AddKind("GridBox")
 End Function
-
-Function OnAddScrollBox(btn As Handle)
+Function OnAddScroll(btn As Handle)
     AddKind("ScrollBox")
 End Function
 
-Function OnComponentSelected(drop As Handle, value As String)
+Function OnSelectComponent(drop As Handle, value As String)
     If syncing == True Then
         Return
     End If
     If List.Len(components) == 0 Then
-        selectedIndex = 1
-        LoadSelectedToEditor()
         Return
     End If
     selectedIndex = String.ToNumeric(value)
@@ -289,18 +287,17 @@ Function OnComponentSelected(drop As Handle, value As String)
 End Function
 
 Function OnMoveUp(btn As Handle)
-    If HasSelection() == False Or selectedIndex == 1 Then
+    If HasSelection() == False Or selectedIndex <= 1 Then
         Return
     End If
     SaveEditorToSelected()
-    Var current As Component = components[selectedIndex]
-    Var prev As Component = components[selectedIndex - 1]
-    components = List.Update(components, selectedIndex - 1, current)
-    components = List.Update(components, selectedIndex, prev)
+    Var a As Component = components[selectedIndex]
+    Var b As Component = components[selectedIndex - 1]
+    components = List.Update(components, selectedIndex - 1, a)
+    components = List.Update(components, selectedIndex, b)
     selectedIndex = selectedIndex - 1
     RefreshComponentList()
     LoadSelectedToEditor()
-    Status("Moved component up.")
 End Function
 
 Function OnMoveDown(btn As Handle)
@@ -308,14 +305,13 @@ Function OnMoveDown(btn As Handle)
         Return
     End If
     SaveEditorToSelected()
-    Var current As Component = components[selectedIndex]
-    Var next As Component = components[selectedIndex + 1]
-    components = List.Update(components, selectedIndex + 1, current)
-    components = List.Update(components, selectedIndex, next)
+    Var a As Component = components[selectedIndex]
+    Var b As Component = components[selectedIndex + 1]
+    components = List.Update(components, selectedIndex + 1, a)
+    components = List.Update(components, selectedIndex, b)
     selectedIndex = selectedIndex + 1
     RefreshComponentList()
     LoadSelectedToEditor()
-    Status("Moved component down.")
 End Function
 
 Function OnDelete(btn As Handle)
@@ -327,7 +323,11 @@ Function OnDelete(btn As Handle)
     Var i As Numeric = 1
     While i <= List.Len(components)
         If i != selectedIndex Then
-            rebuilt = List.Append(rebuilt, components[i])
+            Var c As Component = components[i]
+            If c.parent == name Then
+                c.parent = ""
+            End If
+            rebuilt = List.Append(rebuilt, c)
         End If
         i = i + 1
     End While
@@ -343,126 +343,138 @@ Function OnDelete(btn As Handle)
     Status("Deleted " + name + ".")
 End Function
 
-Function OnApplyEdits(btn As Handle)
+Function OnDuplicate(btn As Handle)
+    If HasSelection() == False Then
+        Return
+    End If
+    SaveEditorToSelected()
+    Var c As Component = SelectedComponent()
+    c.name = c.name + "_copy"
+    components = List.Append(components, c)
+    selectedIndex = List.Len(components)
+    RefreshComponentList()
+    LoadSelectedToEditor()
+    Status("Duplicated.")
+End Function
+
+Function OnApply(btn As Handle)
     SaveEditorToSelected()
 End Function
 
 Function SplitCSV(text As String) As List
-    Var items As List = []
+    Var out As List = []
     Var parts As List = text.Split(",")
     Var i As Numeric = 1
     While i <= List.Len(parts)
-        Var item As String = parts[i].Trim()
+        Var item As String = String.Trim(parts[i])
         If item != "" Then
-            items = List.Append(items, item)
+            out = List.Append(out, item)
         End If
         i = i + 1
     End While
-    If List.Len(items) == 0 Then
-        items = ["Option 1"]
+    If List.Len(out) == 0 Then
+        out = ["Option 1"]
     End If
-    Return items
+    Return out
 End Function
 
 Function Quote(text As String) As String
-    Var q As String = String.Char(34)
-    Return q + text + q
+    Return String.Char(34) + text + String.Char(34)
 End Function
 
 Function OnPreviewClose(win As Handle) As Boolean
     Return True
 End Function
 
-Function EnsurePreviewWindow()
+Function DestroyPreview()
     If previewCreated == True Then
-        Return
+        Forms.Close(previewWin)
+        previewCreated = False
     End If
-    previewWin = Forms.CreateWindow("Form Preview", 520, 360)
-    Forms.Set(previewWin, "Margin", "10x10")
-    Forms.Set(previewWin, "Gap", 8)
-    Forms.On(previewWin, "Close", OnPreviewClose)
-    previewCreated = True
-End Function
-
-Function DestroyPreviewWindow()
-    If previewCreated == False Then
-        Return
-    End If
-    Forms.Close(previewWin)
-    previewCreated = False
 End Function
 
 Function BuildPreview()
     SaveEditorToSelected()
-
-    DestroyPreviewWindow()
-    previewWin = Forms.CreateWindow(Forms.Get(formTitleBox, "Text"), 520, 360)
+    DestroyPreview()
+    Var w As Numeric = 520
+    Var h As Numeric = 360
+    If String.Trim(Forms.Get(formWidthBox, "Text")) != "" Then
+        w = String.ToNumeric(String.Trim(Forms.Get(formWidthBox, "Text")))
+    End If
+    If String.Trim(Forms.Get(formHeightBox, "Text")) != "" Then
+        h = String.ToNumeric(String.Trim(Forms.Get(formHeightBox, "Text")))
+    End If
+    previewWin = Forms.CreateWindow(String.Trim(Forms.Get(formTitleBox, "Text")), w, h)
     Forms.Set(previewWin, "Margin", "10x10")
     Forms.Set(previewWin, "Gap", 8)
-    Forms.Set(previewWin, "MINSIZE", "360x240")
     Forms.On(previewWin, "Close", OnPreviewClose)
     previewCreated = True
 
-    ' Whole-form scrolling: preview content lives inside a ScrollBox.
     Var root As Handle = Forms.AddScrollBox(previewWin)
-    Forms.Set(root, "Gap", 8)
-    Forms.Set(root, "Margin", "4x4")
     Forms.Set(root, "Expand", True)
+    Forms.Set(root, "Gap", 8)
 
+    Var names As List = []
+    Var handles As List = []
     Var i As Numeric = 1
     While i <= List.Len(components)
         Var c As Component = components[i]
-        Var h As Handle
-
+        Var parent As Handle = root
+        If c.parent != "" Then
+            Var p As Numeric = 1
+            While p <= List.Len(names)
+                If names[p] == c.parent Then
+                    parent = handles[p]
+                End If
+                p = p + 1
+            End While
+        End If
+        Var hnd As Handle
         If c.kind == "Label" Then
-            h = Forms.AddLabel(root, c.title)
+            hnd = Forms.AddLabel(parent, c.title)
         End If
         If c.kind == "Button" Then
-            h = Forms.AddButton(root, c.title)
+            hnd = Forms.AddButton(parent, c.title)
         End If
         If c.kind == "TextBox" Then
             If c.multiline == True Then
-                h = Forms.AddMultiLineTextBox(root, c.value)
+                hnd = Forms.AddMultiLineTextBox(parent, c.value)
             Else
-                h = Forms.AddTextBox(root, c.value)
+                hnd = Forms.AddTextBox(parent, c.value)
             End If
         End If
         If c.kind == "Dropdown" Then
-            h = Forms.AddDropdown(root, SplitCSV(c.items))
+            hnd = Forms.AddDropdown(parent, SplitCSV(c.items))
             If c.value != "" Then
-                Forms.Set(h, "Text", c.value)
+                Forms.Set(hnd, "Text", c.value)
             End If
         End If
         If c.kind == "CheckBox" Then
-            h = Forms.AddCheckBox(root, c.title)
-            Forms.Set(h, "Checked", c.checked)
+            hnd = Forms.AddCheckBox(parent, c.title)
+            Forms.Set(hnd, "Checked", c.checked)
         End If
         If c.kind == "RadioButton" Then
-            h = Forms.AddRadioButton(root, c.title, "previewGroup")
+            hnd = Forms.AddRadioButton(parent, c.title, "previewGroup")
         End If
         If c.kind == "HBox" Then
-            h = Forms.AddHBox(root, c.gap)
-            Forms.AddLabel(h, c.name + " (HBox container)")
+            hnd = Forms.AddHBox(parent, c.gap)
         End If
         If c.kind == "VBox" Then
-            h = Forms.AddVBox(root, c.gap)
-            Forms.AddLabel(h, c.name + " (VBox container)")
+            hnd = Forms.AddVBox(parent, c.gap)
         End If
         If c.kind == "GridBox" Then
-            h = Forms.AddGridBox(root, c.columns, c.gap)
-            Forms.AddLabel(h, c.name + " (GridBox)")
+            hnd = Forms.AddGridBox(parent, c.columns, c.gap)
         End If
         If c.kind == "ScrollBox" Then
-            h = Forms.AddScrollBox(root)
-            Forms.Set(h, "Gap", c.gap)
-            Forms.AddLabel(h, c.name + " (ScrollBox)")
+            hnd = Forms.AddScrollBox(parent)
+            Forms.Set(hnd, "Gap", c.gap)
         End If
-
+        names = List.Append(names, c.name)
+        handles = List.Append(handles, hnd)
         i = i + 1
     End While
-
     Forms.Show(previewWin)
-    Status("Preview updated (" + String.FromNumeric(List.Len(components)) + " components).")
+    Status("Preview updated.")
 End Function
 
 Function OnPreview(btn As Handle)
@@ -472,51 +484,52 @@ End Function
 Function GeneratedCode() As String
     SaveEditorToSelected()
     Var nl As String = String.Char(10)
+    Var q As String = String.Char(34)
     Var out As String = "' Generated from PLAIN Form Builder" + nl
-    out = out + "Var win As Handle" + nl + nl
-    out = out + "win = Forms.CreateWindow(" + Quote(Forms.Get(formTitleBox, "Text")) + ", " + Forms.Get(formWidthBox, "Text") + ", " + Forms.Get(formHeightBox, "Text") + ")" + nl
-    out = out + "Forms.Set(win, " + Quote("Margin") + ", " + Quote("10x10") + ")" + nl
-    out = out + "Forms.Set(win, " + Quote("Gap") + ", 8)" + nl
+    out = out + "Var win As Handle = Forms.CreateWindow(" + Quote(String.Trim(Forms.Get(formTitleBox, "Text"))) + ", " + String.Trim(Forms.Get(formWidthBox, "Text")) + ", " + String.Trim(Forms.Get(formHeightBox, "Text")) + ")" + nl
     out = out + "Var root As Handle = Forms.AddScrollBox(win)" + nl
-    out = out + "Forms.Set(root, " + Quote("Expand") + ", True)" + nl + nl
-
+    out = out + "Forms.Set(root, " + Quote("Expand") + ", True)" + nl
     Var i As Numeric = 1
     While i <= List.Len(components)
         Var c As Component = components[i]
+        Var p As String = "root"
+        If c.parent != "" Then
+            p = c.parent
+        End If
         Var line As String = "Var " + c.name + " As Handle = "
         If c.kind == "Label" Then
-            line = line + "Forms.AddLabel(root, " + Quote(c.title) + ")"
+            line = line + "Forms.AddLabel(" + p + ", " + Quote(c.title) + ")"
         End If
         If c.kind == "Button" Then
-            line = line + "Forms.AddButton(root, " + Quote(c.title) + ")"
+            line = line + "Forms.AddButton(" + p + ", " + Quote(c.title) + ")"
         End If
         If c.kind == "TextBox" Then
             If c.multiline == True Then
-                line = line + "Forms.AddMultiLineTextBox(root, " + Quote(c.value) + ")"
+                line = line + "Forms.AddMultiLineTextBox(" + p + ", " + Quote(c.value) + ")"
             Else
-                line = line + "Forms.AddTextBox(root, " + Quote(c.value) + ")"
+                line = line + "Forms.AddTextBox(" + p + ", " + Quote(c.value) + ")"
             End If
         End If
         If c.kind == "Dropdown" Then
-            line = line + "Forms.AddDropdown(root, [" + Quote(c.value) + "])  ' items: " + c.items
+            line = line + "Forms.AddDropdown(" + p + ", [" + Quote(c.value) + "])"
         End If
         If c.kind == "CheckBox" Then
-            line = line + "Forms.AddCheckBox(root, " + Quote(c.title) + ")"
+            line = line + "Forms.AddCheckBox(" + p + ", " + Quote(c.title) + ")"
         End If
         If c.kind == "RadioButton" Then
-            line = line + "Forms.AddRadioButton(root, " + Quote(c.title) + ", " + Quote("group1") + ")"
+            line = line + "Forms.AddRadioButton(" + p + ", " + Quote(c.title) + ", " + Quote("group1") + ")"
         End If
         If c.kind == "HBox" Then
-            line = line + "Forms.AddHBox(root, " + String.FromNumeric(c.gap) + ")"
+            line = line + "Forms.AddHBox(" + p + ", " + String.FromNumeric(c.gap) + ")"
         End If
         If c.kind == "VBox" Then
-            line = line + "Forms.AddVBox(root, " + String.FromNumeric(c.gap) + ")"
+            line = line + "Forms.AddVBox(" + p + ", " + String.FromNumeric(c.gap) + ")"
         End If
         If c.kind == "GridBox" Then
-            line = line + "Forms.AddGridBox(root, " + String.FromNumeric(c.columns) + ", " + String.FromNumeric(c.gap) + ")"
+            line = line + "Forms.AddGridBox(" + p + ", " + String.FromNumeric(c.columns) + ", " + String.FromNumeric(c.gap) + ")"
         End If
         If c.kind == "ScrollBox" Then
-            line = line + "Forms.AddScrollBox(root)"
+            line = line + "Forms.AddScrollBox(" + p + ")"
         End If
         out = out + line + nl
         If c.callback != "" Then
@@ -524,8 +537,7 @@ Function GeneratedCode() As String
         End If
         i = i + 1
     End While
-
-    out = out + nl + "Forms.Show(win)" + nl
+    out = out + "Forms.Show(win)" + nl
     Return out
 End Function
 
@@ -538,8 +550,7 @@ Function ShowExport()
     If exportCreated == False Then
         exportWin = Forms.CreateWindow("Generated PLAIN", 760, 420)
         Forms.Set(exportWin, "Margin", "10x10")
-        Forms.Set(exportWin, "Gap", 8)
-        Forms.AddLabel(exportWin, "Generated code (copy/paste into a .plain file):")
+        Forms.AddLabel(exportWin, "Generated code:")
         exportBox = Forms.AddMultiLineTextBox(exportWin, "")
         Forms.Set(exportBox, "Expand", True)
         Forms.On(exportWin, "Close", OnExportClose)
@@ -553,16 +564,12 @@ End Function
 Function OnExport(btn As Handle)
     ShowExport()
 End Function
-
 Function OnExit(btn As Handle)
     Forms.Stop()
 End Function
-
 Function OnMainClose(win As Handle) As Boolean
     Return True
 End Function
-
-'---------- Build builder UI ----------
 
 mainWin = Forms.CreateWindow("PLAIN Form Builder", 980, 680)
 Forms.Set(mainWin, "Margin", "10x10")
@@ -570,14 +577,8 @@ Forms.Set(mainWin, "Gap", 8)
 Forms.Set(mainWin, "MINSIZE", "760x520")
 
 Forms.SetMenu(mainWin, [
-    ["File", [
-        ["Export Code...", OnExport],
-        ["-"],
-        ["Exit", OnExit]
-    ]],
-    ["Preview", [
-        ["Build Preview", OnPreview]
-    ]]
+    ["File", [["Export Code...", OnExport], ["-"], ["Exit", OnExit]]],
+    ["Preview", [["Build Preview", OnPreview]]]
 ])
 
 Var topBar As Handle = Forms.AddHBox(mainWin, 8)
@@ -586,136 +587,129 @@ Forms.Set(topBar, "EXPAND", "HORIZONTAL")
 Forms.AddLabel(topBar, "Form title:")
 formTitleBox = Forms.AddTextBox(topBar, "My PLAIN Form")
 Forms.Set(formTitleBox, "Expand", True)
-Forms.AddLabel(topBar, "Width:")
+Forms.AddLabel(topBar, "W:")
 formWidthBox = Forms.AddTextBox(topBar, "520")
-Forms.AddLabel(topBar, "Height:")
+Forms.AddLabel(topBar, "H:")
 formHeightBox = Forms.AddTextBox(topBar, "360")
-Var previewBtn As Handle = Forms.AddButton(topBar, "Preview", OnPreview)
-Var exportBtn As Handle = Forms.AddButton(topBar, "Export Code", OnExport)
+Forms.AddButton(topBar, "Preview", OnPreview)
+Forms.AddButton(topBar, "Export", OnExport)
 
 Var mainRow As Handle = Forms.AddHBox(mainWin, 10)
 Forms.Set(mainRow, "EXPAND", "YES")
 Forms.Set(mainRow, "Alignment", "ATOP")
 
-' Left: component list / actions (scrollable).
 Var leftPane As Handle = Forms.AddScrollBox(mainRow)
 Forms.Set(leftPane, "Gap", 8)
-Forms.Set(leftPane, "Margin", "4x4")
 Forms.Set(leftPane, "Expand", True)
-
 Forms.AddLabel(leftPane, "Components")
-componentSelect = Forms.AddDropdown(leftPane, ["(no components)"], OnComponentSelected)
-Forms.Set(componentSelect, "Expand", True)
+componentSelect = Forms.AddDropdown(leftPane, ["(no components)"], OnSelectComponent)
+Forms.Set(componentSelect, "EXPAND", "HORIZONTAL")
 
-Var moveRow As Handle = Forms.AddHBox(leftPane, 6)
-Forms.Set(moveRow, "EXPAND", "HORIZONTAL")
-Forms.AddButton(moveRow, "Up", OnMoveUp)
-Forms.AddButton(moveRow, "Down", OnMoveDown)
-Forms.AddButton(moveRow, "Delete", OnDelete)
-Forms.AddButton(moveRow, "Apply Edits", OnApplyEdits)
+Var row1 As Handle = Forms.AddHBox(leftPane, 6)
+Forms.Set(row1, "EXPAND", "HORIZONTAL")
+Forms.AddButton(row1, "Up", OnMoveUp)
+Forms.AddButton(row1, "Down", OnMoveDown)
+Forms.AddButton(row1, "Duplicate", OnDuplicate)
+Forms.AddButton(row1, "Delete", OnDelete)
+Forms.AddButton(row1, "Apply", OnApply)
 
-Forms.AddLabel(leftPane, "Add component")
-Var addRow1 As Handle = Forms.AddHBox(leftPane, 6)
-Forms.Set(addRow1, "EXPAND", "HORIZONTAL")
-Forms.AddButton(addRow1, "Label", OnAddLabel)
-Forms.AddButton(addRow1, "Button", OnAddButton)
-Forms.AddButton(addRow1, "TextBox", OnAddTextBox)
-Forms.AddButton(addRow1, "Dropdown", OnAddDropdown)
+Forms.AddLabel(leftPane, "Add")
+Var row2 As Handle = Forms.AddHBox(leftPane, 6)
+Forms.Set(row2, "EXPAND", "HORIZONTAL")
+Forms.AddButton(row2, "Label", OnAddLabel)
+Forms.AddButton(row2, "Button", OnAddButton)
+Forms.AddButton(row2, "TextBox", OnAddTextBox)
+Forms.AddButton(row2, "Dropdown", OnAddDropdown)
+Var row3 As Handle = Forms.AddHBox(leftPane, 6)
+Forms.Set(row3, "EXPAND", "HORIZONTAL")
+Forms.AddButton(row3, "Check", OnAddCheckBox)
+Forms.AddButton(row3, "Radio", OnAddRadio)
+Forms.AddButton(row3, "HBox", OnAddHBox)
+Forms.AddButton(row3, "VBox", OnAddVBox)
+Var row4 As Handle = Forms.AddHBox(leftPane, 6)
+Forms.Set(row4, "EXPAND", "HORIZONTAL")
+Forms.AddButton(row4, "Grid", OnAddGrid)
+Forms.AddButton(row4, "Scroll", OnAddScroll)
+Forms.AddLabel(leftPane, "Tip: select a container, then Add to nest. Use Apply before Preview/Export.")
 
-Var addRow2 As Handle = Forms.AddHBox(leftPane, 6)
-Forms.Set(addRow2, "EXPAND", "HORIZONTAL")
-Forms.AddButton(addRow2, "CheckBox", OnAddCheckBox)
-Forms.AddButton(addRow2, "Radio", OnAddRadioButton)
-Forms.AddButton(addRow2, "HBox", OnAddHBox)
-Forms.AddButton(addRow2, "VBox", OnAddVBox)
-
-Var addRow3 As Handle = Forms.AddHBox(leftPane, 6)
-Forms.Set(addRow3, "EXPAND", "HORIZONTAL")
-Forms.AddButton(addRow3, "GridBox", OnAddGridBox)
-Forms.AddButton(addRow3, "ScrollBox", OnAddScrollBox)
-
-Forms.AddLabel(leftPane, "Notes")
-Forms.AddLabel(leftPane, "This MVP uses a flat component list. Containers are emitted as containers; nested drag/drop parenting is a next step.")
-
-' Right: property editor (scrollable).
 Var rightPane As Handle = Forms.AddScrollBox(mainRow)
 Forms.Set(rightPane, "Gap", 8)
-Forms.Set(rightPane, "Margin", "4x4")
 Forms.Set(rightPane, "Expand", True)
-
 Forms.AddLabel(rightPane, "Properties")
 kindLabel = Forms.AddLabel(rightPane, "Kind: (none)")
 
-Var nameRow As Handle = Forms.AddHBox(rightPane, 8)
-Forms.Set(nameRow, "Alignment", "ACENTER")
-Forms.Set(nameRow, "EXPAND", "HORIZONTAL")
-Forms.AddLabel(nameRow, "Name:")
-nameBox = Forms.AddTextBox(nameRow, "")
+Var nr As Handle = Forms.AddHBox(rightPane, 8)
+Forms.Set(nr, "Alignment", "ACENTER")
+Forms.Set(nr, "EXPAND", "HORIZONTAL")
+Forms.AddLabel(nr, "Name:")
+nameBox = Forms.AddTextBox(nr, "")
 Forms.Set(nameBox, "Expand", True)
 
-Var titleRow As Handle = Forms.AddHBox(rightPane, 8)
-Forms.Set(titleRow, "Alignment", "ACENTER")
-Forms.Set(titleRow, "EXPAND", "HORIZONTAL")
-Forms.AddLabel(titleRow, "Title/Label:")
-titleBox = Forms.AddTextBox(titleRow, "")
+Var pr As Handle = Forms.AddHBox(rightPane, 8)
+Forms.Set(pr, "Alignment", "ACENTER")
+Forms.Set(pr, "EXPAND", "HORIZONTAL")
+Forms.AddLabel(pr, "Parent:")
+parentSelect = Forms.AddDropdown(pr, ["(root)"])
+Forms.Set(parentSelect, "EXPAND", "HORIZONTAL")
+
+Var tr As Handle = Forms.AddHBox(rightPane, 8)
+Forms.Set(tr, "Alignment", "ACENTER")
+Forms.Set(tr, "EXPAND", "HORIZONTAL")
+Forms.AddLabel(tr, "Title/Label:")
+titleBox = Forms.AddTextBox(tr, "")
 Forms.Set(titleBox, "Expand", True)
 
-Var valueRow As Handle = Forms.AddHBox(rightPane, 8)
-Forms.Set(valueRow, "Alignment", "ACENTER")
-Forms.Set(valueRow, "EXPAND", "HORIZONTAL")
-Forms.AddLabel(valueRow, "Value/Text:")
-valueBox = Forms.AddTextBox(valueRow, "")
+Var vr As Handle = Forms.AddHBox(rightPane, 8)
+Forms.Set(vr, "Alignment", "ACENTER")
+Forms.Set(vr, "EXPAND", "HORIZONTAL")
+Forms.AddLabel(vr, "Value/Text:")
+valueBox = Forms.AddTextBox(vr, "")
 Forms.Set(valueBox, "Expand", True)
 
 Forms.AddLabel(rightPane, "Dropdown items (comma-separated):")
 itemsBox = Forms.AddTextBox(rightPane, "")
 Forms.Set(itemsBox, "Expand", True)
 
-Var callbackRow As Handle = Forms.AddHBox(rightPane, 8)
-Forms.Set(callbackRow, "Alignment", "ACENTER")
-Forms.Set(callbackRow, "EXPAND", "HORIZONTAL")
-Forms.AddLabel(callbackRow, "Callback:")
-callbackBox = Forms.AddTextBox(callbackRow, "")
+Var cr As Handle = Forms.AddHBox(rightPane, 8)
+Forms.Set(cr, "Alignment", "ACENTER")
+Forms.Set(cr, "EXPAND", "HORIZONTAL")
+Forms.AddLabel(cr, "Callback:")
+callbackBox = Forms.AddTextBox(cr, "")
 Forms.Set(callbackBox, "Expand", True)
 
-Var flagsRow As Handle = Forms.AddHBox(rightPane, 12)
-Forms.Set(flagsRow, "Alignment", "ACENTER")
-Forms.Set(flagsRow, "EXPAND", "HORIZONTAL")
-checkedBox = Forms.AddCheckBox(flagsRow, "Checked")
-multilineBox = Forms.AddCheckBox(flagsRow, "Multiline (TextBox)")
+Var fr As Handle = Forms.AddHBox(rightPane, 12)
+Forms.Set(fr, "Alignment", "ACENTER")
+Forms.Set(fr, "EXPAND", "HORIZONTAL")
+checkedBox = Forms.AddCheckBox(fr, "Checked")
+multilineBox = Forms.AddCheckBox(fr, "Multiline")
 
-Var layoutRow As Handle = Forms.AddHBox(rightPane, 8)
-Forms.Set(layoutRow, "Alignment", "ACENTER")
-Forms.Set(layoutRow, "EXPAND", "HORIZONTAL")
-Forms.AddLabel(layoutRow, "Gap:")
-gapBox = Forms.AddTextBox(layoutRow, "6")
-Forms.AddLabel(layoutRow, "Columns:")
-columnsBox = Forms.AddTextBox(layoutRow, "2")
+Var lr As Handle = Forms.AddHBox(rightPane, 8)
+Forms.Set(lr, "Alignment", "ACENTER")
+Forms.Set(lr, "EXPAND", "HORIZONTAL")
+Forms.AddLabel(lr, "Gap:")
+gapBox = Forms.AddTextBox(lr, "6")
+Forms.AddLabel(lr, "Columns:")
+columnsBox = Forms.AddTextBox(lr, "2")
 
-Var applyRow As Handle = Forms.AddHBox(rightPane, 8)
-Forms.Set(applyRow, "EXPAND", "HORIZONTAL")
-Forms.AddButton(applyRow, "Apply Edits", OnApplyEdits)
-Forms.AddButton(applyRow, "Build Preview", OnPreview)
+Var ar As Handle = Forms.AddHBox(rightPane, 8)
+Forms.Set(ar, "EXPAND", "HORIZONTAL")
+Forms.AddButton(ar, "Apply Edits", OnApply)
+Forms.AddButton(ar, "Build Preview", OnPreview)
 
-statusLabel = Forms.AddLabel(mainWin, "Ready. Add components, edit properties, then Preview/Export.")
+statusLabel = Forms.AddLabel(mainWin, "Ready.")
 Forms.Set(statusLabel, "EXPAND", "HORIZONTAL")
-
 Forms.On(mainWin, "Close", OnMainClose)
 
-' Seed with a small sample form.
 AddKind("Label")
 Var c1 As Component = SelectedComponent()
 c1.name = "helloLabel"
 c1.title = "Hello from PLAIN Form Builder"
-c1.value = ""
 c1.items = ""
-c1.callback = ""
 components = List.Update(components, selectedIndex, c1)
 
 AddKind("TextBox")
 Var c2 As Component = SelectedComponent()
 c2.name = "nameBox"
-c2.title = "Name"
 c2.value = "Type here"
 c2.items = ""
 c2.callback = "OnNameChanged"
@@ -725,14 +719,13 @@ AddKind("Button")
 Var c3 As Component = SelectedComponent()
 c3.name = "okButton"
 c3.title = "OK"
-c3.value = ""
 c3.items = ""
 c3.callback = "OnOk"
 components = List.Update(components, selectedIndex, c3)
 
-selectedIndex = 0
+selectedIndex = 1
 RefreshComponentList()
 LoadSelectedToEditor()
-Status("Sample form loaded. Click Preview to render it.")
+Status("Sample loaded. Select a container then Add to nest children.")
 
 Forms.Show(mainWin)
