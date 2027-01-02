@@ -436,8 +436,10 @@ End Function
 '---------- Build the main window ----------
 
 mainWin = Forms.CreateWindow("PLAIN Notes", 760, 520)
-Forms.Set(mainWin, "Margin", "12x12")
+Forms.Set(mainWin, "Margin", "10x10")
 Forms.Set(mainWin, "Gap", 8)
+Forms.Set(mainWin, "Size", "760x520")
+Forms.Set(mainWin, "MINSIZE", "700x420")
 
 Forms.SetMenu(mainWin, [
     ["File", [
@@ -464,6 +466,7 @@ Forms.SetMenu(mainWin, [
 ' Notebook picker row.
 Var selectorRow As Handle = Forms.AddHBox(mainWin, 8)
 Forms.Set(selectorRow, "Alignment", "ACENTER")
+Forms.Set(selectorRow, "EXPAND", "HORIZONTAL")
 Forms.AddLabel(selectorRow, "Notebook:")
 noteSelect = Forms.AddDropdown(selectorRow, ["Untitled"], OnNoteSelected)
 Forms.Set(noteSelect, "Expand", True)
@@ -473,6 +476,7 @@ Var deleteNoteBtn As Handle = Forms.AddButton(selectorRow, "Delete...", OnDelete
 ' Note title (single line).
 Var titleRow As Handle = Forms.AddHBox(mainWin, 8)
 Forms.Set(titleRow, "Alignment", "ACENTER")
+Forms.Set(titleRow, "EXPAND", "HORIZONTAL")
 Forms.AddLabel(titleRow, "Title:")
 titleBox = Forms.AddTextBox(titleRow, "", OnTitleChanged)
 Forms.Set(titleBox, "Expand", True)
@@ -480,6 +484,7 @@ Forms.Set(titleBox, "Expand", True)
 ' Info band above the note body.
 Var infoBand As Handle = Forms.AddHBox(mainWin, 10)
 Forms.Set(infoBand, "Alignment", "ACENTER")
+Forms.Set(infoBand, "EXPAND", "HORIZONTAL")
 Forms.AddLabel(infoBand, "Category:")
 categoryDrop = Forms.AddDropdown(infoBand, CATEGORIES, OnCategoryChanged)
 pinnedCheck = Forms.AddCheckBox(infoBand, "Pinned", OnPinnedChanged)
@@ -488,7 +493,8 @@ Forms.Set(infoLabel, "Expand", True)
 Var statsBtn As Handle = Forms.AddButton(infoBand, "Statistics...", OnOpenStats)
 
 ' Note body (predominant area).
-Forms.AddLabel(mainWin, "Note text:")
+Var bodyLabel As Handle = Forms.AddLabel(mainWin, "Note text:")
+Forms.Set(bodyLabel, "EXPAND", "HORIZONTAL")
 bodyBox = Forms.AddMultiLineTextBox(mainWin, "", OnBodyChanged)
 Forms.Set(bodyBox, "SIZE", "120x18")
 Forms.Set(bodyBox, "Expand", True)
@@ -496,6 +502,7 @@ Forms.Set(bodyBox, "Expand", True)
 ' Status bar (file/state details).
 Var statusBar As Handle = Forms.AddHBox(mainWin, 8)
 Forms.Set(statusBar, "Alignment", "ACENTER")
+Forms.Set(statusBar, "EXPAND", "HORIZONTAL")
 statusLabel = Forms.AddLabel(statusBar, "Ready.")
 Forms.Set(statusLabel, "Expand", True)
 countLabel = Forms.AddLabel(statusBar, "")

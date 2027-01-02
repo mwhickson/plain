@@ -128,10 +128,13 @@ func (b *iupBackend) CreateForm(title string, menu []MenuItem) (Handle, error) {
 	iup.SetAttribute(box, "GAP", "6")
 	// Keep form children aligned to the top/left instead of stretched oddly.
 	iup.SetAttribute(box, "ALIGNMENT", "ALEFT")
+	// Prevent IUP from normalizing all children to the same height/width,
+	// which creates the "equal bands" effect.
+	iup.SetAttribute(box, "NORMALIZESIZE", "NO")
 	dlg := iup.Dialog(box)
 	iup.SetAttribute(dlg, "TITLE", title)
 	iup.SetAttribute(dlg, "SIZE", "480x320")
-	// Allow users to resize larger, but avoid clipping below the natural size.
+	// Prevent clipping when the user shrinks below natural layout size.
 	iup.SetAttribute(dlg, "SHRINK", "NO")
 	if len(menu) > 0 {
 		iup.SetAttributeHandle(dlg, "MENU", b.buildMenu(menu))
@@ -203,10 +206,18 @@ func (b *iupBackend) CreateContainer(parent Handle, spec ContainerSpec) (Handle,
 	switch spec.Kind {
 	case HBox:
 		box = iup.Hbox()
+		// Rows should take width but not steal vertical space from the main content.
+		iup.SetAttribute(box, "EXPAND", "HORIZONTAL")
+		iup.SetAttribute(box, "NORMALIZESIZE", "NO")
 	case VBox:
 		box = iup.Vbox()
+		iup.SetAttribute(box, "EXPAND", "HORIZONTAL")
+		iup.SetAttribute(box, "NORMALIZESIZE", "NO")
 	case GridBox:
 		box = iup.GridBox()
+		iup.SetAttribute(box, "EXPAND", "HORIZONTAL")
+		iup.SetAttribute(box, "NORMALIZESIZE", "NO")
+		iup.SetAttribute(box, "FITTOCHILDREN", "YES")
 	default:
 		return 0, fmt.Errorf("forms/iup: unsupported container kind %q", spec.Kind)
 	}
@@ -538,7 +549,9 @@ func (b *iupBackend) SetSize(h Handle, width, height int) error {
 	if width <= 0 || height <= 0 {
 		return fmt.Errorf("forms/iup: invalid size %dx%d", width, height)
 	}
-	iup.SetAttribute(ih, "SIZE", strconv.Itoa(width)+"x"+strconv.Itoa(height))
+	// RASTERSIZE uses pixels; SIZE uses IUP character units and makes windows
+	// unexpectedly huge when callers pass pixel values.
+	iup.SetAttribute(ih, "RASTERSIZE", strconv.Itoa(width)+"x"+strconv.Itoa(height))
 	return nil
 }
 
@@ -704,6 +717,14 @@ func (b *iupBackend) Show(h Handle) error {
 	if err != nil {
 		return err
 	}
+	if b.kind[h] == Form {
+		// Compute natural layout size. If no explicit minimum was set, use the
+		// natural size as MINSIZE to prevent clipping on resize.
+		iup.Refresh(ih)
+		if iup.GetAttribute(ih, "MINSIZE") == "" {
+			iup.SetAttribute(ih, "MINSIZE", iup.GetAttribute(ih, "RASTERSIZE"))
+		}
+	}
 	if iup.Show(ih) == iup.ERROR {
 		return fmt.Errorf("forms/iup: Show failed")
 	}
@@ -734,6 +755,9 @@ func (b *iupBackend) Popup(h Handle) (int, error) {
 		}
 	}
 	iup.SetAttribute(ih, "TOPMOST", "YES")
+	// Keep modal dialogs from being resized smaller than their content.
+	iup.Refresh(ih)
+	iup.SetAttribute(ih, "MINSIZE", iup.GetAttribute(ih, "RASTERSIZE"))
 
 	var disabled []activeRestore
 	for _, id := range b.shown {
